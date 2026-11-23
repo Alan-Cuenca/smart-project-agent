@@ -81,8 +81,27 @@ export async function ejecutarReporteSemanal() {
         </li>`).join('')
       : '<li>Sin alertas esta semana.</li>';
 
-    const subject = `📊 Reporte semanal: ${m.avanceGlobal}% completado` +
-      (m.entrega ? ` · ${m.entrega.diasRestantes} días para la entrega` : '');
+    // Texto de la entrega que tiene sentido antes y después de la fecha límite
+    let textoEntrega = '';
+    let valorEntrega = '—';
+    let etiquetaEntrega = 'Días a la entrega';
+    if (m.entrega) {
+      const dias = m.entrega.diasRestantes;
+      if (dias >= 0) {
+        textoEntrega = ` · ${dias} días para la entrega`;
+        valorEntrega = String(dias);
+      } else if (m.tareasPendientes.length === 0) {
+        textoEntrega = ' · proyecto finalizado';
+        valorEntrega = '✓';
+        etiquetaEntrega = `Entregado (${m.entrega.fecha})`;
+      } else {
+        textoEntrega = ` · entrega vencida hace ${Math.abs(dias)} día(s)`;
+        valorEntrega = `+${Math.abs(dias)}`;
+        etiquetaEntrega = 'Días de retraso';
+      }
+    }
+
+    const subject = `📊 Reporte semanal: ${m.avanceGlobal}% completado${textoEntrega}`;
 
     const htmlBody = `
     <!DOCTYPE html>
@@ -98,7 +117,7 @@ export async function ejecutarReporteSemanal() {
           <table role="presentation" width="100%" style="border-collapse: collapse; background: #f1f5f9; border-radius: 8px; margin-bottom: 24px;"><tr>
             <td style="text-align: center; padding: 14px;"><div style="font-size: 22px; font-weight: bold; color: #16a34a;">${m.avanceGlobal}%</div><div style="font-size: 11px; color: #64748b; text-transform: uppercase;">Avance</div></td>
             <td style="text-align: center; padding: 14px;"><div style="font-size: 22px; font-weight: bold; color: #2563eb;">${m.tareasPendientes.length}</div><div style="font-size: 11px; color: #64748b; text-transform: uppercase;">Pendientes</div></td>
-            <td style="text-align: center; padding: 14px;"><div style="font-size: 22px; font-weight: bold; color: #dc2626;">${m.entrega ? m.entrega.diasRestantes : '—'}</div><div style="font-size: 11px; color: #64748b; text-transform: uppercase;">Días a la entrega</div></td>
+            <td style="text-align: center; padding: 14px;"><div style="font-size: 22px; font-weight: bold; color: #dc2626;">${escapeHtml(valorEntrega)}</div><div style="font-size: 11px; color: #64748b; text-transform: uppercase;">${escapeHtml(etiquetaEntrega)}</div></td>
           </tr></table>
 
           <h3 style="font-size: 15px; margin: 0 0 8px 0; color: #0f172a;">Avance por fase</h3>
@@ -123,7 +142,7 @@ export async function ejecutarReporteSemanal() {
       subject,
       html: htmlBody,
       text: `Resumen semanal de ${projectName}: ${m.avanceGlobal}% completado, ${m.tareasPendientes.length} tareas pendientes` +
-        (m.entrega ? `, ${m.entrega.diasRestantes} días para la entrega.` : '.') +
+        (textoEntrega ? `${textoEntrega.replace(" · ", ", ")}.` : ".") +
         `\nAlertas:\n${m.alertas.map((a) => `- [${a.severidad}] ${a.mensaje}`).join('\n') || '- Ninguna'}`,
     });
 

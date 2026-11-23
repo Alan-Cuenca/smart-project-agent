@@ -89,7 +89,8 @@ export function calcularMetricas({ snapshot, config, github = null, ahora = new 
   const deadline = config?.deadline ? new Date(`${fechaCorta(config.deadline)}T23:59:59`) : null;
   const diasRestantes = deadline ? diasEntre(ahora, deadline) : null;
 
-  if (deadline && diasRestantes < 0) {
+  // Solo es una alerta si la entrega pasó y todavía quedan tareas sin completar.
+  if (deadline && diasRestantes < 0 && totalCompletadas < totalTarjetas) {
     alertar('CRITICA', 'ENTREGA_VENCIDA', `La fecha de entrega (${fechaCorta(config.deadline)}) ya pasó y quedan ${totalTarjetas - totalCompletadas} tareas pendientes.`);
   }
 

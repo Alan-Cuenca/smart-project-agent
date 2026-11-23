@@ -95,6 +95,17 @@ test('métricas: alertas ordenadas por severidad y sin GitHub no falla', () => {
   assert.deepEqual(sev, [...sev].sort((a, b) => a - b));
 });
 
+test('métricas: entrega pasada alerta solo si quedan tareas pendientes', () => {
+  const despues = new Date('2026-11-23T12:00:00Z');
+  const conPendientes = calcularMetricas({ snapshot, config, github: null, ahora: despues });
+  assert.ok(codigos(conPendientes).includes('ENTREGA_VENCIDA'));
+
+  const terminado = { ...snapshot, cards: snapshot.cards.map((c) => ({ ...c, dueComplete: true })) };
+  const m = calcularMetricas({ snapshot: terminado, config, github: null, ahora: despues });
+  assert.equal(m.avanceGlobal, 100);
+  assert.ok(!codigos(m).includes('ENTREGA_VENCIDA'), 'un proyecto terminado no debe generar alerta crítica');
+});
+
 test('validación: rechaza asignar al revisor y fechas posteriores a la entrega', () => {
   const { dictamen, descartadas } = validarAccionesContraTrello({
     actionItems: [
