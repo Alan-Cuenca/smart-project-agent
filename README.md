@@ -126,3 +126,8 @@ Para probar sin modificar Trello: `TRELLO_DRY_RUN=true`.
 npm test               # tests unitarios y del flujo de aprobación (no llaman a Trello ni a Gemini)
 npm run trello:boards  # lista tus tableros para obtener el trelloBoardId
 ```
+
+## 👥 Autores
+
+- **Alan Puruncajas** ([Alan-Cuenca](https://github.com/Alan-Cuenca)): primera versión del proyecto, con el cliente de Trello, los agentes Ejecutor, Revisor y Aprobador, la aprobación por correo y el paso a Gemini.
+- **Jorge Sailema** ([JorgeAlexand1](https://github.com/JorgeAlexand1)): validación de acciones, métricas, integración con GitHub, almacenamiento en Supabase, seguridad, tests y despliegue.
