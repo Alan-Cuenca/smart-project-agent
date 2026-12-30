@@ -106,7 +106,7 @@ test('GitLab: la actividad se compara con el tablero', async () => {
   assert.deepEqual(actividad.commits.map((c) => [c.sha, c.rama]), [['c1', 'main'], ['c3', '12-titulo']]);
 
   const s = construirSnapshot(await new gitlab.ConectorGitLab({ proyecto: 'g/sub/p' }, falso(rutas)).obtenerDatos(), {}, AHORA);
-  const codigo = analizarCodigo(s, actividad, AHORA);
+  const codigo = analizarCodigo(s, actividad, undefined, AHORA);
   assert.deepEqual(codigo.discrepancias.map((d) => [d.tipo, d.tareaId]),
     [['FUSIONADA_SIN_CERRAR', '1'], ['PENDIENTE_CON_CODIGO', '12'], ['PR_SIN_TAREA', null]]);
   assert.match(codigo.discrepancias[0].mensaje, /^MR !4 /);
@@ -124,6 +124,18 @@ test('GitLab: una sección desactivada no impide leer las demás, y un token inv
   rutas[`get ${G}`] = (p) => (p.headers['private-token'] ? fallo(401, {})() : proyecto);
   assert.match((await leerActividadGitLab('g/sub/p', { ...f, ahora: AHORA })).avisos[0], /GITLAB_TOKEN/);
   await assert.rejects(leerActividadGitLab('g/otro', { ...f, ahora: AHORA }), { status: 404 });
+});
+
+test('GitLab: detecta si falló el último pipeline de la rama principal', async () => {
+  const con = async (respuesta) => (await leerActividadGitLab('g/sub/p', {
+    ...falso(rutasGitLab({
+      [`get ${G}/merge_requests`]: [], [`get ${G}/repository/commits`]: [], [`get ${G}/repository/branches`]: [], [`get ${G}/pipelines`]: respuesta,
+    })), ahora: AHORA,
+  })).ci;
+  assert.deepEqual((await con([{ id: 8, status: 'failed', updated_at: hace(1), web_url: 'u' }])).fallidos.map((f) => f.nombre), ['Pipeline #8']);
+  assert.deepEqual((await con([{ id: 9, status: 'success' }])).fallidos, []);
+  assert.deepEqual((await con([])).fallidos, []);
+  assert.equal(await con(fallo(403, {})), null);
 });
 
 // --- Jira ---

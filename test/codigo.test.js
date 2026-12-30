@@ -6,8 +6,8 @@ import { leerActividad, tieneCodigo } from '../src/codigo/index.js';
 import { analizarCodigo, buscarDiscrepancias, resumirActividad } from '../src/core/discrepancias.js';
 import { construirSnapshot } from '../src/core/snapshot.js';
 import { contextoPara } from '../src/agents/contexto.js';
-import { abrirBaseDatos, crearRepositorios } from '../src/db/index.js';
 import { auditarProyecto } from '../src/workflows/index.js';
+import { nuevosRepos } from './base.js';
 
 console.log = () => {};
 const AHORA = new Date('2026-06-29T12:00:00Z');
@@ -135,6 +135,11 @@ const rutasActividad = {
   '/repos/a/b/pulls': [
     { number: 9, title: 'PR', body: null, head: { ref: 'x', sha: 'pr9' }, user: { login: 'ana', type: 'User' }, state: 'closed', merged_at: hace(1), updated_at: hace(1), html_url: 'u' },
   ],
+  '/repos/a/b/actions/runs': { workflow_runs: [
+    { workflow_id: 1, name: 'Pruebas', conclusion: 'failure', created_at: hace(1), html_url: 'r2' },
+    { workflow_id: 2, name: 'Despliegue', conclusion: 'success', created_at: hace(1), html_url: 'r3' },
+    { workflow_id: 2, name: 'Despliegue', conclusion: 'failure', created_at: hace(2), html_url: 'r1' },
+  ] },
   '/repos/a/b/branches': [['main', 'c1'], ['x', 'pr9'], ['suelta', 'nuevo']].map(([name, sha]) => ({ name, commit: { sha } })),
   '/repos/a/b/issues': [issue(1), issue(9, { pull_request: {} })],
 };
@@ -145,6 +150,8 @@ test('lee la actividad sin repetir commits ni contar fusiones', async () => {
   assert.deepEqual(a.commits.map((c) => [c.sha, c.rama]), [['c1', 'main'], ['nuevo', 'suelta']]);
   assert.deepEqual(falso.llamadas.filter((l) => l.params?.sha).map((l) => l.params.sha), ['suelta']);
   assert.deepEqual([a.prs[0].estado, a.issuesAbiertas.length, a.avisos], ['fusionado', 1, []]);
+  // Solo cuenta la última ejecución de cada flujo.
+  assert.deepEqual(a.ci.fallidos.map((e) => e.nombre), ['Pruebas']);
 });
 
 test('con un token rechazado lee lo público y lo advierte', async () => {
@@ -155,6 +162,13 @@ test('con un token rechazado lee lo público y lo advierte', async () => {
   const a = await leerActividadGitHub('a/b', { cliente, token: 'secreto', ahora: AHORA });
   assert.deepEqual(a.commits.map((c) => c.sha), ['c1']);
   assert.match(a.avisos[0], /rechazó el GITHUB_TOKEN/);
+});
+
+test('sin permiso para leer CI se avisa y se conserva el resto', async () => {
+  const a = await leerActividadGitHub('a/b', { ...githubFalso({ ...rutasActividad, '/repos/a/b/actions/runs': fallo(403) }), ahora: AHORA });
+  assert.equal(a.ci, null);
+  assert.equal(a.commits.length, 2);
+  assert.match(a.avisos[0], /CI/);
 });
 
 test('un repositorio vacío no es un error', async () => {
@@ -228,7 +242,7 @@ test('resume los commits por semana y por persona', () => {
 
 test('los agentes reciben las discrepancias y solo las tareas abiertas', () => {
   const snapshot = tablero([['1', 'h'], ['2', 'c', { descripcion: 'x'.repeat(5000) }]]);
-  snapshot.codigo = analizarCodigo(snapshot, actividad({ prs: [pr(5, '#2', 'fusionado')] }), AHORA);
+  snapshot.codigo = analizarCodigo(snapshot, actividad({ prs: [pr(5, '#2', 'fusionado')] }), undefined, AHORA);
   const contexto = contextoPara(snapshot);
   assert.deepEqual(contexto.tareas.map((t) => t.id), ['2']);
   assert.ok(contexto.tareas[0].descripcion.length < 1000);
@@ -238,8 +252,8 @@ test('los agentes reciben las discrepancias y solo las tareas abiertas', () => {
 });
 
 test('si el repositorio no se puede leer, la auditoría continúa', async () => {
-  const repos = crearRepositorios(abrirBaseDatos(':memory:'));
-  const proyecto = repos.proyectos.crear({ nombre: 'P', emailGestor: 'pm@example.com', fuente: { tipo: 'demo', config: {} } });
+  const repos = await nuevosRepos();
+  const proyecto = await repos.proyectos.crear({ nombre: 'P', emailGestor: 'pm@example.com', fuente: { tipo: 'demo', config: {} } });
   const r = await auditarProyecto(repos, proyecto, { leerActividad: async () => { throw new Error('sin red'); } });
   assert.deepEqual([r.snapshot.codigo, r.acciones.length], [{ error: 'sin red' }, 2]);
   assert.ok((await leerActividad(proyecto)).commits.length > 0);

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { ConectorTrello } from '../src/connectors/trello.js';
 import { construirInforme, fecharCierres, SprintSchema } from '../src/core/informes.js';
 import { construirSnapshot } from '../src/core/snapshot.js';
-import { abrirBaseDatos, crearRepositorios } from '../src/db/index.js';
 import { responder, resumirSprint } from '../src/workflows/informes.js';
 import { escala, posiciones } from '../web/src/formato.js';
+import { nuevosRepos } from './base.js';
 
 const el = (dia, hora = 12) => new Date(2026, 5, dia, hora).toISOString();
 const HOY = new Date(2026, 5, 10, 12);
@@ -35,7 +35,7 @@ test('el burndown resta cada tarea el día en que se cerró y no inventa el futu
   const i = construirInforme(crear([
     ['1', 'h', { completadaEn: el(1, 23) }], ['2', 'h', { completadaEn: el(5, 0) }], ['3', 'a'],
     ['4', 'a', { creadaEn: el(4) }], ['5', 'h'],
-  ]), sprint(), HOY);
+  ]), sprint(), undefined, HOY);
   assert.deepEqual(i.burndown.map((p) => p.restantes), [2, 2, 2, 3, 2, 2, 2, 2, 2, 2, null, null, null, null]);
   assert.deepEqual([i.burndown[0].ideal, i.burndown.at(-1).ideal], [3, 0]);
   assert.deepEqual([i.total, i.completadas, i.agregadas, i.sinFechaCierre, i.estado, i.diasRestantes], [5, 3, 1, 1, 'activo', 4]);
@@ -43,14 +43,14 @@ test('el burndown resta cada tarea el día en que se cerró y no inventa el futu
 
 test('lo cerrado después del sprint cuenta como pendiente en él', () => {
   const tareas = crear([['1', 'h', { completadaEn: el(3) }], ['2', 'h', { completadaEn: el(4) }]]);
-  const i = construirInforme(tareas, sprint({ fin: '2026-06-03' }), HOY);
+  const i = construirInforme(tareas, sprint({ fin: '2026-06-03' }), undefined, HOY);
   assert.deepEqual([i.estado, i.completadas, i.pendientes, i.burndown.at(-1).restantes], ['terminado', 1, 1, 1]);
 });
 
 test('cada alcance elige sus tareas', () => {
   const tareas = crear([['1', 'a', { fechaLimite: new Date(2026, 5, 14, 23, 59).toISOString() }], ['2', 'a', { fechaLimite: el(15) }],
     ['3', 'h', { etiquetas: ['S1'] }]]);
-  const ids = (alcance) => construirInforme(tareas, sprint({ alcance }), HOY).total;
+  const ids = (alcance) => construirInforme(tareas, sprint({ alcance }), undefined, HOY).total;
   assert.deepEqual([ids({ tipo: 'fechas' }), ids({ tipo: 'columna', valor: 'a' }), ids({ tipo: 'etiqueta', valor: 'S1' }), ids({ tipo: 'todo' })],
     [1, 2, 1, 3]);
 });
@@ -59,7 +59,7 @@ test('proyecta el final según el ritmo, solo si hay con qué medirlo', () => {
   const con = (hechas, abiertas) => construirInforme(crear([
     ...Array.from({ length: hechas }, (_, n) => [`h${n}`, 'h', { completadaEn: el(5) }]),
     ...Array.from({ length: abiertas }, (_, n) => [`a${n}`, 'a']),
-  ]), sprint(), HOY).proyeccion;
+  ]), sprint(), undefined, HOY).proyeccion;
   assert.deepEqual(con(5, 2), { termina: '2026-06-14', aTiempo: true });
   assert.deepEqual(con(5, 3), { termina: '2026-06-16', aTiempo: false });
   assert.equal(con(2, 3), null);
@@ -67,10 +67,10 @@ test('proyecta el final según el ritmo, solo si hay con qué medirlo', () => {
 });
 
 test('el informe del proyecto abarca toda su historia', () => {
-  const i = construirInforme(crear([['1', 'h', { creadaEn: new Date(2025, 5, 1).toISOString(), completadaEn: el(2) }]]), null, HOY);
+  const i = construirInforme(crear([['1', 'h', { creadaEn: new Date(2025, 5, 1).toISOString(), completadaEn: el(2) }]]), null, undefined, HOY);
   assert.deepEqual([i.inicio, i.fin, i.burndown.at(-1)], ['2025-06-01', '2026-06-02', { dia: '2026-06-02', restantes: 0, ideal: null }]);
   assert.ok(i.burndown.length < 60);
-  assert.equal(construirInforme([], null, HOY).burndown.length, 1);
+  assert.equal(construirInforme([], null, undefined, HOY).burndown.length, 1);
 });
 
 test('valida los sprints', () => {
@@ -96,11 +96,11 @@ test('Trello indica cuándo se movió o completó cada tarjeta', async () => {
 });
 
 test('el agente responde con datos actuales y solo cita tareas que existen', async () => {
-  const repos = crearRepositorios(abrirBaseDatos(':memory:'));
-  const usuario = repos.usuarios.guardar({ email: 'a@example.com', clave: 'x', esAdmin: true });
-  const otro = repos.usuarios.guardar({ email: 'b@example.com', clave: 'x', esAdmin: false });
-  const proyecto = repos.proyectos.crear({ nombre: 'P', emailGestor: 'pm@example.com', fuente: { tipo: 'demo', config: {} } });
-  const s = repos.sprints.crear(proyecto.id, { nombre: 'S1', inicio: '2026-06-01', fin: '2026-06-14', alcance: { tipo: 'todo' } });
+  const repos = await nuevosRepos();
+  const usuario = await repos.usuarios.guardar({ email: 'a@example.com', clave: 'x', esAdmin: true });
+  const otro = await repos.usuarios.guardar({ email: 'b@example.com', clave: 'x', esAdmin: false });
+  const proyecto = await repos.proyectos.crear({ nombre: 'P', emailGestor: 'pm@example.com', fuente: { tipo: 'demo', config: {} } });
+  const s = await repos.sprints.crear(proyecto.id, { nombre: 'S1', inicio: '2026-06-01', fin: '2026-06-14', alcance: { tipo: 'todo' } });
 
   const recibidos = [];
   const agentes = {
@@ -114,13 +114,13 @@ test('el agente responde con datos actuales y solo cita tareas que existen', asy
   assert.equal(recibidos[1].sprints[0].total, 6);
   assert.ok(recibidos[1].snapshot.codigo.commits > 0);
   assert.doesNotMatch(JSON.stringify(recibidos), /@example\.com/, 'no se envían correos a la IA');
-  assert.equal(repos.mensajes.listar(proyecto.id, otro.id).length, 0);
+  assert.equal((await repos.mensajes.listar(proyecto.id, otro.id)).length, 0);
 
   assert.equal((await resumirSprint(repos, proyecto, s, agentes)).resumen, 'total 6');
-  assert.equal(repos.sprints.editar(s.id, { ...s, nombre: 'S2' }).resumen, null);
+  assert.equal((await repos.sprints.editar(s.id, { ...s, nombre: 'S2' })).resumen, null);
 
   await assert.rejects(responder(repos, proyecto, usuario, 'x', { responderPregunta: async () => { throw new Error('IA'); } }));
-  assert.equal(repos.mensajes.listar(proyecto.id, usuario.id).length, 2, 'un fallo no deja mensajes a medias');
+  assert.equal((await repos.mensajes.listar(proyecto.id, usuario.id)).length, 2, 'un fallo no deja mensajes a medias');
 });
 
 test('los ejes del gráfico usan marcas enteras y muestran los extremos', () => {
