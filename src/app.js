@@ -1,15 +1,17 @@
+import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import dotenv from 'dotenv';
 import { z } from 'zod';
-import { crearAutenticacion, exigirMismoOrigen } from './auth/sesiones.js';
+import { crearAutenticacion, exigirMismoOrigen, usaHttps } from './auth/sesiones.js';
 import { importarConfigAnterior } from './core/proyectos.js';
-import { obtenerRepositorios } from './db/index.js';
+import { simulacionGlobal } from './core/simulacion.js';
+import { abrirRepositorios } from './db/index.js';
 import { crearApi } from './rutas/api.js';
 import { crearWeb } from './rutas/web.js';
-import { inicializarCronSemanal } from './workflows/cron.js';
 import { auditarProyecto } from './workflows/index.js';
+import { iniciarTareas, omitirPasadas } from './workflows/programadas.js';
 
 /**
  * Construye la aplicación Express.
@@ -32,7 +34,9 @@ export function crearApp(repos, { auditar = auditarProyecto, aprobar, carpetaWeb
   };
 
   app.use((req, res, next) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
+    if (usaHttps()) res.set('Strict-Transport-Security', 'max-age=31536000');
+    // Docker consulta /health cada pocos segundos: registrarlo taparía lo demás.
+    if (req.path !== '/health') console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
     next();
   });
   app.use(exigirMismoOrigen);
@@ -52,8 +56,7 @@ export function crearApp(repos, { auditar = auditarProyecto, aprobar, carpetaWeb
     res.json({ status: 'received', details: detalles });
   });
 
-  app.use(autenticacion.identificar);
-  app.use('/api', crearApi(repos, { autenticacion, lanzarAuditoria, aprobar }));
+  app.use('/api', autenticacion.identificar, crearApi(repos, { autenticacion, lanzarAuditoria, aprobar }));
   app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado.' }));
   app.use(crearWeb(carpetaWeb));
 
@@ -68,34 +71,65 @@ export function crearApp(repos, { auditar = auditarProyecto, aprobar, carpetaWeb
     }
     if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'El cuerpo no es JSON válido.' });
     console.error('[Servidor] Error:', error.message);
-    res.status(error.estadoHttp ?? error.status ?? 500).json({ error: error.message });
+    const estado = error.estadoHttp ?? error.status;
+    // Un error imprevisto puede llevar detalles internos, como la consulta a la base: quedan en el registro.
+    res.status(estado ?? 500).json({ error: estado ? error.message : 'Error interno del servidor.' });
   });
 
   return app;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  dotenv.config({ quiet: true });
-  const repos = obtenerRepositorios();
-  const importado = importarConfigAnterior(repos);
-  if (importado) console.log(`[Config] Proyecto "${importado.nombre}" importado de project.config.json.`);
+const CADA_MINUTO = 60_000;
+
+/** Cierra lo que otro proceso dejó a medias. Se repite porque espera un margen antes de darlo por interrumpido. */
+async function recuperarInterrumpidas(repos) {
+  try {
+    await repos.auditorias.recuperarInterrumpidas();
+    const cambios = await repos.acciones.recuperarInterrumpidas();
+    if (cambios > 0) console.warn(`[Servidor] ${cambios} cambio(s) quedaron a medias; revísalos en Aprobaciones.`);
+  } catch (error) {
+    console.error(`[Servidor] No se pudo revisar lo interrumpido: ${error.message}`);
+  }
+}
+
+async function iniciar() {
+  // Render indica la dirección pública del servicio: así no hay que escribirla.
+  process.env.APP_BASE_URL ||= process.env.RENDER_EXTERNAL_URL ?? '';
+  const repos = await abrirRepositorios();
+  const importado = await importarConfigAnterior(repos);
+  if (importado) {
+    await omitirPasadas(repos, importado);
+    console.log(`[Config] Proyecto "${importado.nombre}" importado de la configuración anterior.`);
+  }
 
   const puerto = process.env.PORT || 3000;
-  const host = process.env.HOST || '127.0.0.1';
-  crearApp(repos).listen(puerto, host, (error) => {
-    if (error) {
-      console.error(`[Servidor] No se pudo iniciar: ${error.message}`);
-      process.exit(1);
-    }
-    // Después de ocupar el puerto: antes, podría haber otro servidor aplicando un cambio.
-    repos.auditorias.recuperarInterrumpidas();
-    const interrumpidas = repos.acciones.recuperarInterrumpidas();
-    if (interrumpidas > 0) console.warn(`[Servidor] ${interrumpidas} cambio(s) quedaron a medias; revísalos en /`);
+  const servidor = crearApp(repos).listen(puerto, process.env.HOST || '127.0.0.1');
+  await once(servidor, 'listening');
+  console.log(`[Servidor] Escuchando en ${process.env.APP_BASE_URL || `http://localhost:${puerto}`}`);
+  if (simulacionGlobal()) console.warn('[Servidor] Modo simulación: ninguna aprobación modificará las aplicaciones.');
+  if (await repos.usuarios.contar() === 0) {
+    console.log('[Servidor] No hay usuarios. Crea el primero como indica el README.');
+  }
 
-    console.log(`[Servidor] Escuchando en http://${host}:${puerto}`);
-    if (repos.usuarios.contar() === 0) {
-      console.log('[Servidor] No hay usuarios. Crea el primero con: npm run usuario -- tu@correo.com');
-    }
-    inicializarCronSemanal(repos);
+  await recuperarInterrumpidas(repos);
+  const revision = setInterval(recuperarInterrumpidas, CADA_MINUTO, repos);
+  const detenerTareas = iniciarTareas(repos);
+
+  // Docker avisa con SIGTERM: se deja terminar lo que está en marcha, por ejemplo un cambio en el tablero.
+  const detener = () => {
+    clearInterval(revision);
+    detenerTareas();
+    servidor.close(async () => { await repos.cerrar(); process.exit(0); });
+    servidor.closeIdleConnections();
+  };
+  process.once('SIGTERM', detener);
+  process.once('SIGINT', detener);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  dotenv.config({ quiet: true });
+  iniciar().catch((error) => {
+    console.error(`[Servidor] No se pudo iniciar. ${error.message}`);
+    process.exit(1);
   });
 }

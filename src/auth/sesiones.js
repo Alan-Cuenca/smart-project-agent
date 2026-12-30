@@ -9,11 +9,19 @@ const MAX_POR_IP = 20;
 
 const resumir = (token) => createHash('sha256').update(token).digest('hex');
 
+export const usaHttps = () => (process.env.APP_BASE_URL ?? '').startsWith('https://');
+
+/**
+ * Dirección de quien se conecta. Tras un proxy, `req.ip` es la del proxy y todos compartirían el límite de
+ * intentos: CABECERA_IP indica dónde pone la real. Debe ser una que el proxy sobrescriba siempre.
+ */
+const ipDe = (req) => (process.env.CABECERA_IP && req.get(process.env.CABECERA_IP)) || req.ip;
+
 const opcionesCookie = () => ({
   httpOnly: true,
   // Lax: la sesión llega al abrir el enlace del correo, pero no en formularios de otros sitios.
   sameSite: 'lax',
-  secure: (process.env.APP_BASE_URL ?? '').startsWith('https://'),
+  secure: usaHttps(),
   path: '/',
 });
 
@@ -42,9 +50,9 @@ export function crearAutenticacion(repos) {
 
   return {
     /** Añade `req.usuario` (o null) a cada petición. */
-    identificar(req, res, next) {
+    async identificar(req, res, next) {
       const token = leerToken(req);
-      req.usuario = token ? repos.sesiones.usuario(resumir(token)) : null;
+      req.usuario = token ? await repos.sesiones.usuario(resumir(token)) : null;
       next();
     },
 
@@ -53,9 +61,10 @@ export function crearAutenticacion(repos) {
       if (typeof email !== 'string' || typeof clave !== 'string' || clave.length > LARGO_MAXIMO) {
         return { error: 'Correo o contraseña incorrectos.' };
       }
+      const ip = ipDe(req);
       const correo = email.trim().toLowerCase();
-      const porCuenta = `cuenta:${req.ip}|${correo}`;
-      const porIp = `ip:${req.ip}`;
+      const porCuenta = `cuenta:${ip}|${correo}`;
+      const porIp = `ip:${ip}`;
       if (limitador.bloqueado(porCuenta, MAX_POR_CUENTA) || limitador.bloqueado(porIp, MAX_POR_IP)) {
         return { error: 'Demasiados intentos. Espera 15 minutos.' };
       }
@@ -63,13 +72,13 @@ export function crearAutenticacion(repos) {
       // Se anota antes de verificar: así las peticiones simultáneas también cuentan.
       limitador.anotar(porCuenta);
       limitador.anotar(porIp);
-      const usuario = repos.usuarios.porEmail(correo);
+      const usuario = await repos.usuarios.porEmail(correo);
       if (!(await verificarClave(clave, usuario?.clave))) return { error: 'Correo o contraseña incorrectos.' };
       limitador.limpiar(porCuenta);
       limitador.descontar(porIp);
 
       const token = randomBytes(32).toString('base64url');
-      repos.sesiones.crear({
+      await repos.sesiones.crear({
         tokenHash: resumir(token),
         usuarioId: usuario.id,
         expiraEn: new Date(Date.now() + DURACION_MS).toISOString(),
@@ -78,9 +87,9 @@ export function crearAutenticacion(repos) {
       return { usuario };
     },
 
-    cerrar(req, res) {
+    async cerrar(req, res) {
       const token = leerToken(req);
-      if (token) repos.sesiones.borrar(resumir(token));
+      if (token) await repos.sesiones.borrar(resumir(token));
       res.clearCookie(COOKIE, opcionesCookie());
     },
   };
