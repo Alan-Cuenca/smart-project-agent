@@ -24,6 +24,7 @@ export function crearActividadDemo(ahora = new Date()) {
       pr(10, 'Cambiar biblioteca de iconos', 'chore/iconos', 'Persona C', 'abierto', 11),
     ],
     issuesAbiertas: [],
+    ci: { fallidos: [{ nombre: 'Pruebas', fecha: hace(1), url: null }] },
     avisos: [],
     leidoEn: ahora.toISOString(),
   };

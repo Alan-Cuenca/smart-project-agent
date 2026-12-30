@@ -21,16 +21,20 @@ export async function revisarPropuesta(propuesta) {
 
 export async function evaluarAprobacion(revision, snapshot) {
   const { retrasadas, cargaPorPersona } = snapshot.metricas;
-  const menosCargada = cargaPorPersona.toSorted((a, b) => a.abiertas - b.abiertas)[0];
+  const { entrega } = snapshot;
+  const asignables = new Set(snapshot.personas.filter((p) => p.asignable).map((p) => p.id));
+  const menosCargada = cargaPorPersona.filter((c) => asignables.has(c.id)).toSorted((a, b) => a.abiertas - b.abiertas)[0];
   const abiertas = snapshot.tareas.filter((t) => t.estado !== 'hecho');
 
   const propuestas = [
-    ...abiertas.filter((t) => t.retrasada).map((t) => ({
+    ...abiertas.filter((t) => t.retrasada && !(entrega?.diasRestantes < 0)).map((t) => ({
       taskId: t.id,
       actionType: 'CAMBIAR_FECHA',
-      dueDate: new Date(Date.parse(snapshot.extraidoEn) + 7 * DIA).toISOString(),
+      dueDate: new Date(Math.min(
+        Date.parse(snapshot.extraidoEn) + 7 * DIA, entrega ? Date.parse(entrega.limite) : Infinity
+      )).toISOString(),
       detectedProblem: `"${t.nombre}" superó su fecha límite.`,
-      recommendedAction: 'Reprogramar a 7 días desde hoy.',
+      recommendedAction: 'Reprogramar a 7 días desde hoy o, si es antes, al día de la entrega.',
       technicalJustification: 'La fecha actual ya no se puede cumplir.',
       impactLevel: 'MEDIO',
     })),
@@ -58,8 +62,6 @@ export async function evaluarAprobacion(revision, snapshot) {
     overallRisk: retrasadas > 0 ? 'MEDIO' : 'BAJO',
     executiveSummary: revision.auditSummary,
     actionItems: propuestas,
-    emailSubject: `${propuestas.length} propuesta(s) por revisar`,
-    emailBodyMarkdown: propuestas.map((p) => `- ${p.detectedProblem} ${p.recommendedAction}`).join('\n'),
   };
 }
 

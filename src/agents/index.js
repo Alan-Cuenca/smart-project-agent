@@ -4,7 +4,9 @@ import { evaluarAprobacion } from './aprobador.js';
 import { redactarResumenSprint, responderPregunta } from './conversacion.js';
 import * as simulados from './simulados.js';
 
-const gemini = { analizarPlanificacion, revisarPropuesta, evaluarAprobacion, responderPregunta, redactarResumenSprint };
+export { estadoIA } from './modelo.js';
 
-/** Los datos de demostración no necesitan IA; todo lo demás usa Gemini. */
-export const agentesPara = (proyecto) => (proyecto.fuente.tipo === 'demo' ? simulados : gemini);
+const conIA = { analizarPlanificacion, revisarPropuesta, evaluarAprobacion, responderPregunta, redactarResumenSprint };
+
+/** Los datos de demostración no necesitan IA; todo lo demás usa la que esté configurada (ver modelo.js). */
+export const agentesPara = (proyecto) => (proyecto.fuente.tipo === 'demo' ? simulados : conIA);

@@ -1,17 +1,9 @@
 import { z } from 'zod';
-import { aDia } from './fechas.js';
+import { aDia, diasEntre, finDe, sumarDias } from './fechas.js';
 
-const DIA_MS = 24 * 60 * 60 * 1000;
 const MAX_DIAS_SPRINT = 366;
 /** A partir de aquí el gráfico avanza por semanas, para que se pueda leer. */
 const MAX_PUNTOS_DIARIOS = 92;
-
-const partes = (dia) => dia.split('-').map(Number);
-const sumarDias = (dia, n) => { const [a, m, d] = partes(dia); return aDia(new Date(a, m - 1, d + n)); };
-/** Primer instante del día siguiente. */
-const finDe = (dia) => { const [a, m, d] = partes(dia); return new Date(a, m - 1, d + 1).getTime(); };
-/** Días de calendario entre dos fechas. En UTC, para que un cambio de hora no reste un día. */
-const diasEntre = (a, b) => (Date.parse(b) - Date.parse(a)) / DIA_MS;
 
 const DiaSchema = z.iso.date('no es una fecha válida');
 
@@ -29,13 +21,13 @@ export const SprintSchema = z.object({
 }).refine((s) => s.fin >= s.inicio, { path: ['fin'], message: 'El fin no puede ser anterior al inicio.' })
   .refine((s) => diasEntre(s.inicio, s.fin) <= MAX_DIAS_SPRINT, { path: ['fin'], message: 'Un sprint no puede durar más de un año.' });
 
-function enAlcance(tarea, { inicio, fin, alcance }) {
+function enAlcance(tarea, { inicio, fin, alcance }, zona) {
   switch (alcance.tipo) {
     case 'todo': return true;
     case 'columna': return tarea.columna.id === alcance.valor;
     case 'etiqueta': return tarea.etiquetas.includes(alcance.valor);
     default: {
-      const dia = tarea.fechaLimite && aDia(tarea.fechaLimite);
+      const dia = tarea.fechaLimite && aDia(tarea.fechaLimite, zona);
       return Boolean(dia) && dia >= inicio && dia <= fin;
     }
   }
@@ -65,20 +57,20 @@ export function fecharCierres(snapshot, cambios) {
 }
 
 /** Tareas restantes al final de cada día. Los días futuros llevan `restantes: null`. */
-function calcularBurndown(tareas, { inicio, fin }, ahora, conIdeal) {
+function calcularBurndown(tareas, { inicio, fin }, ahora, conIdeal, zona) {
   const total = diasEntre(inicio, fin);
   const paso = total > MAX_PUNTOS_DIARIOS ? 7 : 1;
   const dias = [];
   for (let i = 0; i < total; i += paso) dias.push(sumarDias(inicio, i));
   dias.push(fin);
 
-  const hoy = aDia(ahora);
-  const existentes = (dia) => tareas.filter((t) => !t.creadaEn || Date.parse(t.creadaEn) < finDe(dia));
+  const hoy = aDia(ahora, zona);
+  const existentes = (dia) => tareas.filter((t) => !t.creadaEn || Date.parse(t.creadaEn) < finDe(dia, zona));
   const base = existentes(inicio).length || tareas.length;
   return dias.map((dia) => ({
     dia,
     restantes: dia > hoy ? null
-      : existentes(dia).filter((t) => !t.completadaEn || Date.parse(t.completadaEn) >= finDe(dia)).length,
+      : existentes(dia).filter((t) => !t.completadaEn || Date.parse(t.completadaEn) >= finDe(dia, zona)).length,
     ideal: conIdeal ? base * (total === 0 ? 0 : 1 - diasEntre(inicio, dia) / total) : null,
   }));
 }
@@ -87,11 +79,11 @@ const resumirTarea = ({ id, nombre, url, estado, responsables, fechaLimite, retr
   ({ id, nombre, url, estado, responsables: responsables.map((r) => r.nombre), fechaLimite, retrasada, completadaEn });
 
 /** Periodo del proyecto completo: desde la primera tarea hasta hoy o hasta el último cierre. */
-function periodoDelProyecto(tareas, ahora) {
-  const hoy = aDia(ahora);
-  const fechas = tareas.flatMap((t) => [t.creadaEn, t.completadaEn]).filter(Boolean).map(aDia).sort();
+function periodoDelProyecto(tareas, ahora, zona) {
+  const hoy = aDia(ahora, zona);
+  const fechas = tareas.flatMap((t) => [t.creadaEn, t.completadaEn]).filter(Boolean).map((f) => aDia(f, zona)).sort();
   const abiertas = tareas.some((t) => t.estado !== 'hecho');
-  const cierres = tareas.map((t) => t.completadaEn).filter(Boolean).map(aDia).sort();
+  const cierres = tareas.map((t) => t.completadaEn).filter(Boolean).map((f) => aDia(f, zona)).sort();
   return { inicio: fechas[0] ?? hoy, fin: abiertas ? hoy : cierres.at(-1) ?? hoy, alcance: { tipo: 'todo' } };
 }
 
@@ -100,15 +92,16 @@ function periodoDelProyecto(tareas, ahora) {
  *
  * @param {Object[]} tareasConCierre - Salida de `fecharCierres`.
  * @param {Object|null} sprint
+ * @param {string} [zona] - Zona horaria del proyecto: decide a qué día pertenece cada fecha.
  */
-export function construirInforme(tareasConCierre, sprint, ahora = new Date()) {
-  const periodo = sprint ?? periodoDelProyecto(tareasConCierre, ahora);
+export function construirInforme(tareasConCierre, sprint, zona, ahora = new Date()) {
+  const periodo = sprint ?? periodoDelProyecto(tareasConCierre, ahora, zona);
   const { inicio, fin } = periodo;
-  const hoy = aDia(ahora);
-  const tareas = tareasConCierre.filter((t) => enAlcance(t, periodo));
+  const hoy = aDia(ahora, zona);
+  const tareas = tareasConCierre.filter((t) => enAlcance(t, periodo, zona));
 
   // Lo que se cerró después del sprint no se completó en él.
-  const hecha = (t) => t.estado === 'hecho' && (!t.completadaEn || Date.parse(t.completadaEn) < finDe(fin));
+  const hecha = (t) => t.estado === 'hecho' && (!t.completadaEn || Date.parse(t.completadaEn) < finDe(fin, zona));
   const completadas = tareas.filter(hecha);
   const pendientes = tareas.filter((t) => !hecha(t));
   // Sin fecha de cierre no se sabe en qué punto del gráfico restarla.
@@ -132,21 +125,21 @@ export function construirInforme(tareasConCierre, sprint, ahora = new Date()) {
     pendientes: pendientes.length,
     porcentaje: tareas.length ? Math.round((completadas.length / tareas.length) * 100) : 0,
     // Trabajo que apareció con el sprint ya empezado.
-    agregadas: sprint ? tareas.filter((t) => t.creadaEn && Date.parse(t.creadaEn) >= finDe(inicio)).length : 0,
+    agregadas: sprint ? tareas.filter((t) => t.creadaEn && Date.parse(t.creadaEn) >= finDe(inicio, zona)).length : 0,
     sinFechaCierre,
     porPersona: [...personas.values()].sort((a, b) => b.completadas + b.pendientes - a.completadas - a.pendientes),
     tareasPendientes: pendientes.map(resumirTarea),
     tareasCompletadas: completadas.map(resumirTarea)
       .sort((a, b) => (Date.parse(b.completadaEn) || 0) - (Date.parse(a.completadaEn) || 0)),
-    burndown: calcularBurndown(tareas.filter((t) => t.estado !== 'hecho' || t.completadaEn), periodo, ahora, Boolean(sprint)),
-    proyeccion: sprint && estado === 'activo' ? proyectar(completadas, pendientes.length, inicio, fin, hoy) : null,
+    burndown: calcularBurndown(tareas.filter((t) => t.estado !== 'hecho' || t.completadaEn), periodo, ahora, Boolean(sprint), zona),
+    proyeccion: sprint && estado === 'activo' ? proyectar(completadas, pendientes.length, inicio, fin, hoy, zona) : null,
   };
 }
 
 /** Si se mantiene el ritmo del sprint, cuándo terminaría. Con menos de tres días o tareas cerradas no hay ritmo que medir. */
-function proyectar(completadas, restantes, inicio, fin, hoy) {
+function proyectar(completadas, restantes, inicio, fin, hoy, zona) {
   const transcurridos = diasEntre(inicio, hoy) + 1;
-  const cerradas = completadas.filter((t) => t.completadaEn && aDia(t.completadaEn) >= inicio).length;
+  const cerradas = completadas.filter((t) => t.completadaEn && aDia(t.completadaEn, zona) >= inicio).length;
   if (restantes === 0 || cerradas < 3 || transcurridos < 3) return null;
   const termina = sumarDias(hoy, Math.ceil(restantes / (cerradas / transcurridos)));
   return { termina, aTiempo: termina <= fin };

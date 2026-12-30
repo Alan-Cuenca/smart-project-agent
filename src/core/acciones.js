@@ -1,16 +1,15 @@
-import { aDia } from './fechas.js';
+import { aDia, formatearDia, formatearFecha, instanteEn } from './fechas.js';
 import { AccionSchema } from './modelo.js';
 
 /**
  * Lleva cualquier fecha a ISO completo. Una fecha sin hora ("2027-01-04") se interpreta
- * como el final de ese día en la zona del servidor: tomada como UTC caería el día anterior.
+ * como el final de ese día en la zona del proyecto: tomada como UTC caería el día anterior.
  * La medianoche UTC exacta es la forma en que la IA suele escribir también solo un día.
  */
-export function normalizarFecha(fecha) {
+export function normalizarFecha(fecha, zona) {
   const soloDia = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00(?::00(?:\.0+)?)?Z)?$/.exec(fecha);
   if (!soloDia) return new Date(fecha).toISOString();
-  const [anio, mes, dia] = soloDia.slice(1).map(Number);
-  return new Date(anio, mes - 1, dia, 23, 59).toISOString();
+  return instanteEn(soloDia.slice(1, 4).join('-'), '23:59', zona).toISOString();
 }
 
 /** @returns {string|null} Por qué la acción no se puede aplicar sobre estos datos, o null si se puede. */
@@ -21,12 +20,21 @@ export function motivoInvalidez(accion, snapshot, capacidades, ahora = new Date(
   if (!tarea) return `La tarea ${accion.tareaId} no existe en el tablero`;
   if (tarea.estado === 'hecho') return 'La tarea ya está completada';
 
-  if (accion.tipo === 'CAMBIAR_FECHA' && new Date(accion.fechaLimite) <= ahora) {
-    return `La fecha propuesta ya pasó (${accion.fechaLimite})`;
+  if (accion.tipo === 'CAMBIAR_FECHA') {
+    if (new Date(accion.fechaLimite) <= ahora) return `La fecha propuesta ya pasó (${accion.fechaLimite})`;
+    const { entrega } = snapshot;
+    if (entrega && new Date(entrega.limite) <= ahora) {
+      return `La entrega del proyecto (${formatearDia(entrega.dia)}) ya pasó: actualízala en Ajustes antes de cambiar fechas`;
+    }
+    if (entrega && new Date(accion.fechaLimite) > new Date(entrega.limite)) {
+      return `La fecha propuesta es posterior a la entrega del proyecto (${formatearDia(entrega.dia)})`;
+    }
   }
   if (accion.tipo === 'REASIGNAR') {
     const desconocido = accion.responsablesIds.find((id) => !snapshot.personas.some((p) => p.id === id));
     if (desconocido) return `La persona ${desconocido} no pertenece al proyecto`;
+    const noAsignable = snapshot.personas.find((p) => p.asignable === false && accion.responsablesIds.includes(p.id));
+    if (noAsignable) return `${noAsignable.nombre} no recibe tareas, según los ajustes del proyecto`;
     const maximo = snapshot.maxResponsables;
     if (maximo && accion.responsablesIds.length > maximo) return `La aplicación conectada admite como máximo ${maximo} responsable por tarea`;
   }
@@ -60,7 +68,7 @@ export function interpretarPropuesta(propuesta, snapshot, capacidades, ahora = n
 }
 
 function comprobar(accion, snapshot, capacidades, ahora) {
-  if (accion.tipo === 'CAMBIAR_FECHA') accion.fechaLimite = normalizarFecha(accion.fechaLimite);
+  if (accion.tipo === 'CAMBIAR_FECHA') accion.fechaLimite = normalizarFecha(accion.fechaLimite, snapshot.zona);
   if (accion.tipo === 'REASIGNAR') accion.responsablesIds = [...new Set(accion.responsablesIds)];
 
   const motivo = motivoInvalidez(accion, snapshot, capacidades, ahora);
@@ -150,18 +158,15 @@ export function yaEstaAplicada(accion, snapshot) {
   const actual = valorActual(accion, snapshot);
   const propuesto = valorPropuesto(accion);
   // Jira y GitLab guardan solo el día: comparar la hora daría por distinto lo que ya se aplicó.
-  if (accion.tipo === 'CAMBIAR_FECHA') return actual !== null && aDia(actual) === aDia(propuesto);
+  if (accion.tipo === 'CAMBIAR_FECHA') return actual !== null && aDia(actual, snapshot.zona) === aDia(propuesto, snapshot.zona);
   return mismoValor(actual, propuesto);
 }
-
-const formatearFecha = (fecha) =>
-  new Date(fecha).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Describe el cambio exacto con nombres legibles, para el correo y las páginas. */
 export function describirAccion(accion, snapshot) {
   switch (accion.tipo) {
     case 'CAMBIAR_FECHA':
-      return `Fecha límite: ${formatearFecha(accion.fechaLimite)}`;
+      return `Fecha límite: ${formatearFecha(accion.fechaLimite, snapshot.zona)}`;
     case 'REASIGNAR':
       return `Responsables: ${accion.responsablesIds
         .map((id) => snapshot.personas.find((p) => p.id === id)?.nombre ?? id).join(', ')}`;
@@ -179,7 +184,7 @@ export function describirPrevio(accion, snapshot) {
   const tarea = buscarTarea(accion, snapshot);
   switch (accion.tipo) {
     case 'CAMBIAR_FECHA':
-      return `Fecha límite: ${tarea.fechaLimite ? formatearFecha(tarea.fechaLimite) : 'sin fecha'}`;
+      return `Fecha límite: ${tarea.fechaLimite ? formatearFecha(tarea.fechaLimite, snapshot.zona) : 'sin fecha'}`;
     case 'REASIGNAR':
       return `Responsables: ${tarea.responsables.map((r) => r.nombre).join(', ') || 'nadie'}`;
     case 'MOVER':

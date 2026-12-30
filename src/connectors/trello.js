@@ -73,7 +73,7 @@ export class ConectorTrello {
       list_fields: 'name,pos',
       // "visible" excluye las tarjetas abiertas que están en listas archivadas.
       cards: 'visible',
-      card_fields: 'name,desc,due,dueComplete,idList,idMembers,labels,shortUrl,dateLastActivity',
+      card_fields: 'name,desc,start,due,dueComplete,idList,idMembers,labels,shortUrl,dateLastActivity',
       card_attachments: 'true',
       card_attachment_fields: 'url',
       members: 'all',
@@ -99,6 +99,7 @@ export class ConectorTrello {
         descripcion: c.desc || '',
         columnaId: c.idList,
         responsablesIds: c.idMembers ?? [],
+        fechaInicio: c.start ?? null,
         fechaLimite: c.due ?? null,
         completadaEnOrigen: Boolean(c.dueComplete),
         etiquetas: (c.labels ?? []).map((l) => l.name || l.color || 'sin nombre'),

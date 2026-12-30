@@ -41,6 +41,7 @@ export const DatosOrigenSchema = z.object({
     descripcion: z.string().default(''),
     columnaId: z.string(),
     responsablesIds: z.array(z.string()).default([]),
+    fechaInicio: z.string().nullable().default(null),
     fechaLimite: z.string().nullable().default(null),
     // La aplicación de origen la marca como terminada, esté en la columna que esté.
     completadaEnOrigen: z.boolean().default(false),

@@ -75,4 +75,7 @@ export const esTipoValido = (tipo) => Object.hasOwn(CONECTORES, tipo);
 /** Valida la configuración de una fuente sin conectarse a ella. */
 export const validarConfigFuente = (tipo, config) => buscar(tipo).esquemaConfig.parse(config);
 
-export const crearConector = ({ tipo, config }) => new (buscar(tipo).Clase)(config);
+export const crearConector = ({ tipo, config }, opciones) => new (buscar(tipo).Clase)(config, opciones);
+
+/** Conector de un proyecto. La zona importa en las aplicaciones que guardan solo el día de cada fecha. */
+export const conectorDe = ({ fuente, ajustes }) => crearConector(fuente, { zona: ajustes?.zona ?? undefined });

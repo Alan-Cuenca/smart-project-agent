@@ -1,6 +1,7 @@
-import { crearConector } from '../connectors/index.js';
+import { conectorDe } from '../connectors/index.js';
 import { mismoValor, motivoInvalidez, valorActual, yaEstaAplicada } from './acciones.js';
-import { construirSnapshot } from './snapshot.js';
+import { enSimulacion } from './simulacion.js';
+import { snapshotDe } from './snapshot.js';
 
 const POR_DECIDIR = ['PENDIENTE', 'FALLIDA'];
 
@@ -10,7 +11,7 @@ export const puedeGestionar = (usuario, emailGestor) =>
 
 /**
  * Descarta una propuesta sin tocar el tablero.
- * @returns {boolean} false si ya estaba resuelta.
+ * @returns {Promise<boolean>} false si ya estaba resuelta.
  */
 export const rechazarAccion = (repos, accion, usuario, motivo = null) =>
   repos.acciones.transicion(accion.id, { desde: POR_DECIDIR, a: 'RECHAZADA', usuario, detalle: motivo });
@@ -22,12 +23,16 @@ export const rechazarAccion = (repos, accion, usuario, motivo = null) =>
  * el cambio dos veces. Antes de escribir se releen los datos, porque el tablero
  * pudo cambiar desde la auditoría y el gestor decidió viendo el valor anterior.
  *
+ * En simulación hace las mismas comprobaciones, pero no escribe. Es el único punto que modifica
+ * una aplicación, así que vale para todas.
+ *
  * @param {Object} [opciones]
+ * @param {boolean} [opciones.simular] - Simula aunque el proyecto ya no esté en simulación.
  * @param {Object} [opciones.conector] - Sustituye al conector del proyecto (pruebas).
  * @returns {Promise<boolean>} false si ya estaba resuelta. El resultado queda en la propuesta.
  */
 export async function aprobarAccion(repos, propuesta, usuario, opciones = {}) {
-  const reservada = repos.acciones.transicion(propuesta.id, {
+  const reservada = await repos.acciones.transicion(propuesta.id, {
     desde: POR_DECIDIR, a: 'EJECUTANDO', evento: 'APROBADA', usuario,
   });
   if (!reservada) return false;
@@ -38,25 +43,27 @@ export async function aprobarAccion(repos, propuesta, usuario, opciones = {}) {
   const { accion } = propuesta;
   let escribiendo = false;
   try {
-    const proyecto = repos.proyectos.obtener(propuesta.proyectoId);
-    const conector = opciones.conector ?? crearConector(proyecto.fuente);
-    const snapshot = construirSnapshot(await conector.obtenerDatos(), proyecto.mapaEstados);
+    const proyecto = await repos.proyectos.obtener(propuesta.proyectoId);
+    const conector = opciones.conector ?? conectorDe(proyecto);
+    const snapshot = snapshotDe(proyecto, await conector.obtenerDatos());
 
     const motivo = motivoInvalidez(accion, snapshot, conector.capacidades);
-    if (motivo) cerrar('OBSOLETA', `No se aplicó: ${motivo}.`);
-    else if (yaEstaAplicada(accion, snapshot)) cerrar('APLICADA', 'La tarea ya tenía este valor.');
+    if (motivo) await cerrar('OBSOLETA', `No se aplicó: ${motivo}.`);
+    else if (yaEstaAplicada(accion, snapshot)) await cerrar('APLICADA', 'La tarea ya tenía este valor.');
     else if (!mismoValor(valorActual(accion, snapshot), propuesta.valorPrevio)) {
-      cerrar('OBSOLETA', 'No se aplicó: alguien cambió la tarea después de la auditoría.');
+      await cerrar('OBSOLETA', 'No se aplicó: alguien cambió la tarea después de la auditoría.');
+    } else if (opciones.simular || enSimulacion(proyecto)) {
+      await cerrar('SIMULADA', 'Simulación: se comprobó que el cambio es válido, pero no se envió a la aplicación.');
     } else {
       escribiendo = true;
       await conector.aplicarAccion(accion);
-      cerrar('APLICADA');
+      await cerrar('APLICADA');
     }
   } catch (error) {
     console.error(`[Decisión] Falló ${propuesta.codigo}: ${error.message}`);
     // Sin código HTTP no hubo respuesta: el cambio pudo llegar a aplicarse.
     const incierto = escribiendo && !error.status;
-    cerrar('FALLIDA', incierto
+    await cerrar('FALLIDA', incierto
       ? `${error.message}. No se sabe si el cambio llegó a aplicarse: revisa la tarea antes de reintentar.`
       : error.message);
   }

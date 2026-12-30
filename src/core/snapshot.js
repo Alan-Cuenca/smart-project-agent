@@ -1,3 +1,6 @@
+import { AJUSTES_POR_DEFECTO, ajustesDePersona } from './ajustes.js';
+import { alertasDelTablero } from './alertas.js';
+import { aDia, diasEntre, finDe, ZONA_SERVIDOR } from './fechas.js';
 import { DatosOrigenSchema, ESTADOS, POR_TAREA } from './modelo.js';
 
 const normalizar = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -22,14 +25,43 @@ export const sugerirEstado = (nombreColumna) => {
 };
 
 /**
+ * Aplica a un snapshot la entrega, la zona y el equipo del proyecto. Sirve también para
+ * uno guardado: las reglas que cuentan son las actuales, no las de cuando se auditó.
+ */
+export function conAjustes(snapshot, ajustes, ahora = new Date()) {
+  const zona = ajustes.zona ?? ZONA_SERVIDOR;
+  const { entrega: dia } = ajustes;
+  return {
+    ...snapshot,
+    zona,
+    entrega: dia && {
+      dia,
+      // Último instante del día de la entrega.
+      limite: new Date(finDe(dia, zona) - 1).toISOString(),
+      diasRestantes: diasEntre(aDia(ahora, zona), dia),
+    },
+    // Sin sus identidades de Git: incluyen correos y el snapshot se envía a la IA.
+    personas: snapshot.personas.map((p) => {
+      const { rol = '', asignable = true } = ajustesDePersona(ajustes.equipo, p) ?? {};
+      return { ...p, rol, asignable };
+    }),
+  };
+}
+
+/** Snapshot de un proyecto, con su configuración. */
+export const snapshotDe = (proyecto, datosOrigen, ahora) =>
+  construirSnapshot(datosOrigen, proyecto.mapaEstados, ahora, proyecto.ajustes);
+
+/**
  * Convierte los datos de cualquier conector en el snapshot que consumen
  * los agentes, con estados normalizados y métricas calculadas por código.
  *
  * @param {Object} datosOrigen - Salida de `conector.obtenerDatos()`.
  * @param {Object} [mapaEstados={}] - { columnaId: estado } elegido por el equipo.
  * @param {Date} [ahora]
+ * @param {Object} [ajustes] - Ver `AjustesSchema`.
  */
-export function construirSnapshot(datosOrigen, mapaEstados = {}, ahora = new Date()) {
+export function construirSnapshot(datosOrigen, mapaEstados = {}, ahora = new Date(), ajustes = AJUSTES_POR_DEFECTO) {
   const datos = DatosOrigenSchema.parse(datosOrigen);
   const personas = new Map(datos.personas.map((p) => [p.id, p]));
 
@@ -40,6 +72,8 @@ export function construirSnapshot(datosOrigen, mapaEstados = {}, ahora = new Dat
       ...columna,
       // Sin información de la columna, una tarea está pendiente hasta que se marque como completada.
       estado: estado === null || estado === POR_TAREA ? 'pendiente' : estado,
+      // Agrupa trabajo en lugar de indicar su estado; las fases van en el orden del tablero.
+      esFase: estado === null || estado === POR_TAREA,
       // De dónde salió el estado, para que la interfaz pida confirmarlo.
       origenEstado: configurado ? 'configurado' : estado ? 'sugerido' : 'sin_clasificar',
     };
@@ -58,20 +92,27 @@ export function construirSnapshot(datosOrigen, mapaEstados = {}, ahora = new Dat
     };
   });
 
-  return {
+  const snapshot = conAjustes({
     tablero: datos.tablero,
     columnas,
     personas: datos.personas,
     maxResponsables: datos.maxResponsables,
-    tareas,
     metricas: calcularMetricas(tareas, columnas, datos.personas),
     extraidoEn: ahora.toISOString(),
-  };
+  }, ajustes, ahora);
+  const { entrega } = snapshot;
+  snapshot.tareas = tareas.map((t) => ({
+    ...t,
+    fueraDePlazo: Boolean(entrega && t.estado !== 'hecho' && t.fechaLimite && new Date(t.fechaLimite) > new Date(entrega.limite)),
+  }));
+  snapshot.alertas = alertasDelTablero(snapshot, ajustes, ahora);
+  return snapshot;
 }
 
 function calcularMetricas(tareas, columnas, personas) {
   const abiertas = tareas.filter((t) => t.estado !== 'hecho');
   const completadas = tareas.length - abiertas.length;
+  const faseActual = columnas.find((c) => c.esFase && abiertas.some((t) => t.columna.id === c.id));
   return {
     total: tareas.length,
     completadas,
@@ -83,10 +124,12 @@ function calcularMetricas(tareas, columnas, personas) {
       ESTADOS.map((estado) => [estado, tareas.filter((t) => t.estado === estado).length])
     ),
     porcentajeAvance: tareas.length ? Math.round((completadas / tareas.length) * 100) : 0,
+    faseActual: faseActual ? { id: faseActual.id, nombre: faseActual.nombre } : null,
     porColumna: columnas.map((c) => ({
       id: c.id,
       nombre: c.nombre,
       total: tareas.filter((t) => t.columna.id === c.id).length,
+      completadas: tareas.filter((t) => t.columna.id === c.id && t.estado === 'hecho').length,
     })),
     cargaPorPersona: personas.map((p) => ({
       id: p.id,

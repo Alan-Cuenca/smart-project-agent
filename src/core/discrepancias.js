@@ -1,3 +1,6 @@
+import { AJUSTES_POR_DEFECTO, ajustesDePersona } from './ajustes.js';
+import { alertasDelCodigo, ordenarAlertas } from './alertas.js';
+
 const DIA = 24 * 60 * 60 * 1000;
 const DIAS_PR_ESTANCADO = 7;
 const DIAS_SIN_MOVIMIENTO = 14;
@@ -164,11 +167,35 @@ export function resumirActividad(actividad, ahora = new Date()) {
         actualizado: p.actualizado, borrador: p.borrador, url: p.url,
       })),
     prsFusionados: actividad.prs.filter((p) => p.fusionado && Date.parse(p.fusionado) > desde).length,
+    // Ejecuciones de CI que fallan ahora; null si no se pudieron leer.
+    ci: actividad.ci ?? null,
     avisos: actividad.avisos,
     leidoEn: actividad.leidoEn,
   };
 }
 
+/** Cambia el autor de cada commit y PR por la persona del tablero, si Ajustes dice que es la misma. */
+function conAutores(actividad, personas, equipo) {
+  const nombres = new Map(personas.flatMap((p) =>
+    (ajustesDePersona(equipo, p)?.git ?? []).map((identidad) => [identidad.toLowerCase(), p.nombre])));
+  const nombreDe = (...identidades) => identidades.map((i) => i && nombres.get(i.toLowerCase())).find(Boolean);
+  return {
+    ...actividad,
+    commits: actividad.commits.map(({ correo, ...c }) => ({ ...c, autor: nombreDe(c.autor, correo) ?? c.autor })),
+    prs: actividad.prs.map((p) => ({ ...p, autor: nombreDe(p.autor) ?? p.autor })),
+  };
+}
+
 /** Une ambos resultados: es lo que se guarda en la auditoría y lo que devuelve la API. */
-export const analizarCodigo = (snapshot, actividad, ahora = new Date()) =>
-  ({ ...resumirActividad(actividad, ahora), ...buscarDiscrepancias(snapshot, actividad, ahora) });
+export function analizarCodigo(snapshot, lectura, ajustes = AJUSTES_POR_DEFECTO, ahora = new Date()) {
+  const actividad = conAutores(lectura, snapshot.personas, ajustes.equipo);
+  return {
+    ...resumirActividad(actividad, ahora),
+    ...buscarDiscrepancias(snapshot, actividad, ahora),
+    alertas: alertasDelCodigo(snapshot, actividad, ajustes, ahora),
+  };
+}
+
+/** Añade al snapshot el análisis del código y reúne las alertas de ambos. */
+export const conCodigo = (snapshot, codigo) =>
+  ({ ...snapshot, codigo, alertas: ordenarAlertas([...snapshot.alertas, ...(codigo?.alertas ?? [])]) });

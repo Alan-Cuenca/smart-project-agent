@@ -20,6 +20,19 @@ export async function leerActividadGitLab(proyecto, opciones = {}) {
   }
 }
 
+/** Resultado del último pipeline terminado de la rama principal, o null si no se puede leer. */
+async function leerCi(peticion, ruta, rama) {
+  try {
+    const [ultimo] = await peticion('get', `${ruta}/pipelines`, { params: { ref: rama, scope: 'finished', per_page: 1 } });
+    return {
+      fallidos: ultimo?.status === 'failed'
+        ? [{ nombre: `Pipeline #${ultimo.id}`, fecha: ultimo.updated_at, url: ultimo.web_url }] : [],
+    };
+  } catch {
+    return null; // Es habitual que un proyecto público no muestre sus pipelines.
+  }
+}
+
 async function leer(proyecto, opciones, avisos) {
   const ahora = opciones.ahora ?? new Date();
   const peticion = crearPeticion(opciones);
@@ -48,6 +61,7 @@ async function leer(proyecto, opciones, avisos) {
 
   if (omitidas.size > 0) avisos.push(`Sin acceso o sin contenido en GitLab: ${[...omitidas].join(', ')}.`);
 
+  const ci = await leerCi(peticion, ruta, datos.default_branch);
   const conocidos = new Set([...principales.elementos.map((c) => c.id), ...mrs.elementos.map((m) => m.sha)]);
   const sueltas = ramas.elementos.filter((r) => !r.default && !conocidos.has(r.commit.id) && Date.parse(r.commit.committed_date) > Date.parse(since));
   const deRamas = await Promise.all(sueltas.slice(0, MAX_RAMAS).map(async (rama) => ({
@@ -60,7 +74,7 @@ async function leer(proyecto, opciones, avisos) {
   return {
     repositorio: { nombre: datos.path_with_namespace, url: datos.web_url, ramaPrincipal: datos.default_branch, siglas: 'MR' },
     commits: reunirCommits([{ rama: datos.default_branch, commits: principales.elementos }, ...deRamas], (c) => ({
-      sha: c.id, mensaje: c.message, autor: c.author_name, fecha: new Date(c.committed_date).toISOString(), url: c.web_url, padres: c.parent_ids.length,
+      sha: c.id, mensaje: c.message, autor: c.author_name, correo: c.author_email ?? null, fecha: new Date(c.committed_date).toISOString(), url: c.web_url, padres: c.parent_ids.length,
     })),
     prs: mrs.elementos.map((m) => ({
       numero: m.iid,
@@ -79,6 +93,8 @@ async function leer(proyecto, opciones, avisos) {
     issuesAbiertas: issues.elementos.map((i) => ({
       numero: i.iid, titulo: i.title, descripcion: i.description ?? '', url: i.web_url,
     })),
+    ci,
+    commitsLegibles: !omitidas.has('código'),
     avisos,
     leidoEn: ahora.toISOString(),
   };

@@ -69,8 +69,10 @@ export class ConectorGitHub {
   tipo = 'github';
   capacidades = ['REASIGNAR', 'MOVER', 'COMENTAR'];
   #peticion;
+  #zona;
 
   constructor(config, opciones = {}) {
+    this.#zona = opciones.zona;
     this.repositorio = esquemaConfig.parse(config).repositorio;
     this.#peticion = crearPeticion(opciones);
   }
@@ -109,7 +111,7 @@ export class ConectorGitHub {
           columnaId: columnaDe(etiquetasTarea, cerrada),
           responsablesIds: i.assignees.map((p) => p.login),
           // GitHub guarda solo el día; como UTC caería el día anterior.
-          fechaLimite: i.milestone?.due_on ? normalizarFecha(i.milestone.due_on.slice(0, 10)) : null,
+          fechaLimite: i.milestone?.due_on ? normalizarFecha(i.milestone.due_on.slice(0, 10), this.#zona) : null,
           completadaEnOrigen: cerrada,
           etiquetas: etiquetasTarea,
           url: i.html_url,

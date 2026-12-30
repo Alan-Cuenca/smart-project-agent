@@ -81,9 +81,11 @@ export class ConectorJira {
   tipo = 'jira';
   capacidades = ['CAMBIAR_FECHA', 'REASIGNAR', 'MOVER', 'COMENTAR'];
   #peticion;
+  #zona;
   #url;
 
   constructor(config, opciones = {}) {
+    this.#zona = opciones.zona;
     this.proyecto = esquemaConfig.parse(config).proyecto;
     this.#url = opciones.url ?? direccion();
     this.#peticion = crearPeticion(opciones);
@@ -127,7 +129,7 @@ export class ConectorJira {
           descripcion: f.description ?? '',
           columnaId: f.status.id,
           responsablesIds: f.assignee ? [f.assignee.accountId] : [],
-          fechaLimite: f.duedate ? normalizarFecha(f.duedate) : null,
+          fechaLimite: f.duedate ? normalizarFecha(f.duedate, this.#zona) : null,
           etiquetas: f.labels ?? [],
           url,
           ultimaActividad: aIso(f.updated),
@@ -162,7 +164,7 @@ export class ConectorJira {
     const ruta = `/issue/${encodeURIComponent(accion.tareaId)}`;
     switch (accion.tipo) {
       case 'CAMBIAR_FECHA':
-        return this.#peticion('put', ruta, { data: { fields: { duedate: aDia(accion.fechaLimite) } } });
+        return this.#peticion('put', ruta, { data: { fields: { duedate: aDia(accion.fechaLimite, this.#zona) } } });
       case 'REASIGNAR':
         // `maxResponsables` garantiza que solo hay uno.
         return this.#peticion('put', `${ruta}/assignee`, { data: { accountId: accion.responsablesIds[0] } });

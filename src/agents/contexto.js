@@ -9,6 +9,21 @@ export const discrepanciasPara = (snapshot) => (snapshot.codigo?.discrepancias ?
     ...(porNombre && { relacionProbable: true }),
   }));
 
+/** Reglas del proyecto que comparten los agentes que proponen o revisan cambios. El código las vuelve a comprobar. */
+export function reglasDelProyecto({ entrega, zona }) {
+  const reglas = [
+    'Las `alertas` ya fueron calculadas por el sistema: atiéndelas por severidad (CRITICA, ALTA, MEDIA, INFO) y no contradigas sus cifras.',
+    'Ten en cuenta el `rol` de cada persona al proponer responsables. Nunca asignes tareas a quien tenga `asignable: false`.',
+    `Los días se cuentan en la zona horaria ${zona}.`,
+  ];
+  if (entrega?.diasRestantes < 0) {
+    reglas.push(`La entrega era el ${entrega.dia} y ya pasó: no propongas cambios de fecha; recomienda acordar una entrega nueva.`);
+  } else if (entrega) {
+    reglas.push(`El proyecto se entrega el ${entrega.dia}: ninguna fecha propuesta puede ser posterior.`);
+  }
+  return reglas;
+}
+
 /**
  * Lo que un agente necesita del snapshot. Las tareas terminadas ya cuentan en las métricas
  * y no admiten cambios: enviarlas solo gastaría cuota en proyectos grandes.

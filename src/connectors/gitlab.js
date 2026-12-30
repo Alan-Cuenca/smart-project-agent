@@ -59,8 +59,10 @@ export class ConectorGitLab {
   tipo = 'gitlab';
   capacidades = ['CAMBIAR_FECHA', 'REASIGNAR', 'MOVER', 'COMENTAR'];
   #peticion;
+  #zona;
 
   constructor(config, opciones = {}) {
+    this.#zona = opciones.zona;
     this.proyecto = esquemaConfig.parse(config).proyecto;
     this.#peticion = crearPeticion(opciones);
   }
@@ -98,7 +100,7 @@ export class ConectorGitLab {
           descripcion: i.description ?? '',
           columnaId: columnaDe(i.labels, cerrada),
           responsablesIds: i.assignees.map((p) => String(p.id)),
-          fechaLimite: i.due_date ? normalizarFecha(i.due_date) : null,
+          fechaLimite: i.due_date ? normalizarFecha(i.due_date, this.#zona) : null,
           completadaEnOrigen: cerrada,
           etiquetas: i.labels,
           url: i.web_url,
@@ -117,7 +119,7 @@ export class ConectorGitLab {
     const ruta = `${rutaDe(this.proyecto)}/issues/${encodeURIComponent(accion.tareaId)}`;
     switch (accion.tipo) {
       case 'CAMBIAR_FECHA':
-        return this.#peticion('put', ruta, { data: { due_date: aDia(accion.fechaLimite) } });
+        return this.#peticion('put', ruta, { data: { due_date: aDia(accion.fechaLimite, this.#zona) } });
       case 'REASIGNAR': {
         const issue = await this.#peticion('put', ruta, { data: { assignee_ids: accion.responsablesIds.map(Number) } });
         exigirAplicado(issue.assignees.map((p) => p.id), accion.responsablesIds,
