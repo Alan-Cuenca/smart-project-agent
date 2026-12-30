@@ -35,6 +35,15 @@ test('aprobar modifica el tablero y deja constancia de quién y qué', async () 
   assert.equal((await repos.historial.deProyecto(proyecto.id))[0].tarea, 'Documentar despliegue');
 });
 
+test('un comentario se publica indicando que viene del agente', async () => {
+  const { repos, escrituras, aprobar } = await preparar();
+  const comentario = (await repos.acciones.listarPendientes()).find((p) => p.accion.tipo === 'COMENTAR');
+  await aprobar(comentario);
+  assert.equal((await repos.acciones.obtener(comentario.id)).estado, 'APLICADA');
+  assert.ok(escrituras[0].comentario.startsWith(comentario.accion.comentario));
+  assert.match(escrituras[0].comentario, /Smart Project Agent/);
+});
+
 test('dos aprobaciones simultáneas aplican el cambio una sola vez', async () => {
   const { escrituras, fecha, aprobar } = await preparar();
   assert.deepEqual((await Promise.all([aprobar(fecha), aprobar(fecha)])).sort(), [false, true]);

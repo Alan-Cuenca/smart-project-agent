@@ -16,6 +16,11 @@ export const puedeGestionar = (usuario, emailGestor) =>
 export const rechazarAccion = (repos, accion, usuario, motivo = null) =>
   repos.acciones.transicion(accion.id, { desde: POR_DECIDIR, a: 'RECHAZADA', usuario, detalle: motivo });
 
+/** Los comentarios se publican con la cuenta del token: sin esto parecerían escritos por esa persona. */
+const firmar = (accion) => (accion.tipo === 'COMENTAR'
+  ? { ...accion, comentario: `${accion.comentario}\n\n— Smart Project Agent, con la aprobación del gestor` }
+  : accion);
+
 /**
  * Aprueba una propuesta y la aplica en la aplicación de origen.
  *
@@ -56,7 +61,7 @@ export async function aprobarAccion(repos, propuesta, usuario, opciones = {}) {
       await cerrar('SIMULADA', 'Simulación: se comprobó que el cambio es válido, pero no se envió a la aplicación.');
     } else {
       escribiendo = true;
-      await conector.aplicarAccion(accion);
+      await conector.aplicarAccion(firmar(accion));
       await cerrar('APLICADA');
     }
   } catch (error) {

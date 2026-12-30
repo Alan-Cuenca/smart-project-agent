@@ -158,7 +158,9 @@ function Editar({ propuesta: { accion, opciones, zona }, ocupado, alGuardar, alC
         </label>
       )}
       {accion.tipo === 'COMENTAR' && (
-        <label>Comentario<textarea name="comentario" rows={4} required maxLength={5000} defaultValue={accion.comentario} /></label>
+        <label>Comentario<textarea name="comentario" rows={4} required maxLength={5000} defaultValue={accion.comentario} aria-describedby="ayuda-comentario" />
+          <span className="ayuda" id="ayuda-comentario">Al publicarlo se añade que viene de Smart Project Agent.</span>
+        </label>
       )}
       <p className="suave">Guardar no aplica el cambio: podrás revisarlo y aprobarlo después.</p>
       <div className="fila">
