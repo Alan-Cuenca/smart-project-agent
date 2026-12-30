@@ -17,6 +17,12 @@ export default function Propuesta() {
   );
 }
 
+function textoAprobar({ simulacion, estado }, ocupado) {
+  if (simulacion) return ocupado ? 'Simulando…' : 'Aprobar en simulación';
+  if (ocupado) return 'Aplicando…';
+  return estado === 'FALLIDA' ? 'Reintentar' : 'Aprobar y aplicar';
+}
+
 function Detalle({ propuesta: p, alActualizar }) {
   const { propuestas } = useApp();
   const [modo, setModo] = useState(null); // null | 'editar' | 'rechazar'
@@ -67,13 +73,16 @@ function Detalle({ propuesta: p, alActualizar }) {
         <div className="nuevo"><dt>Cambio propuesto</dt><dd>{p.cambio}</dd></div>
       </dl>
 
+      {porDecidir(p) && p.simulacion && (
+        <Aviso tono="aviso">Modo simulación: al aprobar se comprobará el cambio, pero el tablero no se modificará.</Aviso>
+      )}
       {porDecidir(p) && !p.puedeDecidir && (
         <Aviso tono="neutro">Solo puede decidir el gestor de este proyecto o un administrador.</Aviso>
       )}
       {porDecidir(p) && p.puedeDecidir && modo === null && (
         <div className="fila">
-          <button type="button" className="aprobar" disabled={ocupado} onClick={() => decidir({ decision: 'aprobar', cambio: p.cambio })}>
-            {ocupado ? 'Aplicando…' : p.estado === 'FALLIDA' ? 'Reintentar' : 'Aprobar y aplicar'}
+          <button type="button" className="aprobar" disabled={ocupado} onClick={() => decidir({ decision: 'aprobar', cambio: p.cambio, simulacion: p.simulacion })}>
+            {textoAprobar(p, ocupado)}
           </button>
           <button type="button" disabled={ocupado} onClick={() => setModo('editar')}>Ajustar</button>
           <button type="button" disabled={ocupado} onClick={() => setModo('rechazar')}>Rechazar</button>
@@ -115,7 +124,7 @@ function Detalle({ propuesta: p, alActualizar }) {
   );
 }
 
-function Editar({ propuesta: { accion, opciones }, ocupado, alGuardar, alCancelar }) {
+function Editar({ propuesta: { accion, opciones, zona }, ocupado, alGuardar, alCancelar }) {
   const enviar = (evento) => {
     evento.preventDefault();
     const datos = new FormData(evento.target);
@@ -129,12 +138,12 @@ function Editar({ propuesta: { accion, opciones }, ocupado, alGuardar, alCancela
   return (
     <form className="caja" onSubmit={enviar}>
       {accion.tipo === 'CAMBIAR_FECHA' && (
-        <label>Nueva fecha límite<input type="date" name="fecha" required defaultValue={aCampoFecha(accion.fechaLimite)} /></label>
+        <label>Nueva fecha límite<input type="date" name="fecha" required defaultValue={aCampoFecha(accion.fechaLimite, zona)} /></label>
       )}
       {accion.tipo === 'REASIGNAR' && (
         <fieldset>
           <legend>Responsables que deben quedar</legend>
-          {opciones.personas.map((p) => (
+          {opciones.personas.filter((p) => p.asignable || accion.responsablesIds.includes(p.id)).map((p) => (
             <label key={p.id} className="opcion">
               <input type="checkbox" name="persona" value={p.id} defaultChecked={accion.responsablesIds.includes(p.id)} />{p.nombre}
             </label>

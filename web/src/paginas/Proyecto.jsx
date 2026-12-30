@@ -3,7 +3,9 @@ import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router
 import { pedir, useDatos } from '../api.js';
 import { useApp } from '../App.jsx';
 import { Aviso, Barras, Carga, Insignia, Nivel, useTitulo } from '../componentes.jsx';
-import { ESTADOS_TAREA, EVENTOS, fecha, fechaHora, plural, porDecidir, tareasConAtencion } from '../formato.js';
+import { dia, ESTADOS_TAREA, EVENTOS, fecha, fechaHora, plural, porDecidir, SEVERIDADES, tareasConAtencion } from '../formato.js';
+import { useGuardar } from '../useGuardar.jsx';
+import Reglas from './Reglas.jsx';
 import EditorEstados, { mapaInicial } from './EditorEstados.jsx';
 
 const INTERVALO_MS = 2000;
@@ -56,6 +58,7 @@ export default function Proyecto() {
               </button>
             )}
           </div>
+          {p.simulacion.activa && <Aviso tono="aviso">Modo simulación: aprobar una propuesta no modificará el tablero.</Aviso>}
           {aviso && <Aviso>{aviso}</Aviso>}
           {!auditando && p.ultimoIntento?.estado === 'FALLIDA' && <Aviso>La última auditoría falló: {p.ultimoIntento.error}</Aviso>}
           <nav className="pestanas" aria-label="Secciones del proyecto">
@@ -82,7 +85,7 @@ export function Resumen() {
     <div className="pila">
       <Diagnostico proyecto={proyecto} pendientes={pendientes.length} />
       <Carga de={tablero}>
-        {({ metricas: m, tareas }) => (
+        {({ metricas: m, tareas, alertas, entrega, zona }) => (
           <div className="pila">
             <dl className="cifras">
               <div className="avance">
@@ -90,12 +93,14 @@ export function Resumen() {
                 <dd>{m.porcentajeAvance}%</dd>
                 <div className="medidor" aria-hidden="true"><span style={{ width: `${m.porcentajeAvance}%` }} /></div>
                 <p className="suave">{m.completadas} de {plural(m.total, 'tarea completada', 'tareas completadas')}</p>
+                {entrega && <p className="suave">{textoEntrega(entrega)}</p>}
               </div>
               <div><dt>Abiertas</dt><dd>{m.abiertas}</dd></div>
               <div><dt>Retrasadas</dt><dd>{m.retrasadas}</dd></div>
               <div><dt>Sin responsable</dt><dd>{m.sinResponsable}</dd></div>
             </dl>
-            <Atencion tareas={tareas} abiertas={m.abiertas} />
+            <Alertas proyecto={proyecto} delTablero={alertas} />
+            <Atencion tareas={tareas} abiertas={m.abiertas} zona={zona} />
             <div className="dos">
               <Barras titulo="Tareas por estado"
                 filas={Object.entries(ESTADOS_TAREA).map(([id, nombre]) => ({ id, nombre, valor: m.porEstado[id] }))} />
@@ -106,6 +111,33 @@ export function Resumen() {
         )}
       </Carga>
     </div>
+  );
+}
+
+const textoEntrega = ({ dia: d, diasRestantes: n }) => {
+  if (n < 0) return `La entrega era el ${dia(d)}`;
+  return `Entrega el ${dia(d)}: ${n === 0 ? 'es hoy' : `${n === 1 ? 'queda' : 'quedan'} ${plural(n, 'día', 'días')}`}`;
+};
+
+/** Las del código llegan después, porque leer el repositorio tarda más que leer el tablero. */
+function Alertas({ proyecto, delTablero }) {
+  const { datos } = useDatos(`/proyectos/${proyecto.id}/codigo`);
+  const orden = Object.keys(SEVERIDADES);
+  const alertas = [...delTablero, ...(datos?.codigo?.alertas ?? [])]
+    .sort((a, b) => orden.indexOf(a.severidad) - orden.indexOf(b.severidad));
+  if (alertas.length === 0) return null;
+  return (
+    <section className="panel">
+      <h2>Alertas</h2>
+      <ul className="alertas">
+        {alertas.map((a) => (
+          <li key={a.codigo}>
+            <Insignia tono={SEVERIDADES[a.severidad].tono}>{SEVERIDADES[a.severidad].texto}</Insignia>
+            <span>{a.mensaje}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -147,8 +179,8 @@ function Diagnostico({ proyecto, pendientes }) {
   );
 }
 
-function Atencion({ tareas, abiertas }) {
-  const filas = tareasConAtencion(tareas);
+function Atencion({ tareas, abiertas, zona }) {
+  const filas = tareasConAtencion(tareas, new Date(), zona);
   return (
     <section className="panel">
       <h2>Requieren atención</h2>
@@ -162,7 +194,7 @@ function Atencion({ tareas, abiertas }) {
               <tr key={t.id}>
                 <td>{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.nombre}</a> : t.nombre}</td>
                 <td>{motivos.map((m) => <Insignia key={m.texto} tono={m.tono}>{m.texto}</Insignia>)}</td>
-                <td>{t.fechaLimite ? fecha(t.fechaLimite) : 'Sin fecha'}</td>
+                <td>{t.fechaLimite ? fecha(t.fechaLimite, zona) : 'Sin fecha'}</td>
                 <td>{t.responsables.map((r) => r.nombre).join(', ') || 'Nadie'}</td>
               </tr>
             ))}
@@ -199,25 +231,16 @@ export function Ajustes() {
   return (
     <div className="estrecho pila">
       <Datos proyecto={proyecto} />
-      <Carga de={tablero}>{(t) => <Estados proyecto={proyecto} tablero={tablero} columnas={t.columnas} />}</Carga>
+      <Carga de={tablero}>
+        {(t) => (
+          <>
+            <Reglas proyecto={proyecto} tablero={tablero} />
+            <Estados proyecto={proyecto} tablero={tablero} columnas={t.columnas} />
+          </>
+        )}
+      </Carga>
     </div>
   );
-}
-
-/** Guarda y muestra el resultado; común a los dos formularios de ajustes. */
-function useGuardar(ruta, alGuardar) {
-  const [estado, setEstado] = useState({});
-  const guardar = async (cuerpo) => {
-    setEstado({ guardando: true });
-    try {
-      alGuardar(await pedir(ruta, { method: 'PUT', cuerpo }));
-      setEstado({ guardado: true });
-    } catch (e) {
-      setEstado({ error: e.message });
-    }
-  };
-  const mensaje = (estado.error && <Aviso>{estado.error}</Aviso>) || (estado.guardado && <Aviso tono="bien">Cambios guardados.</Aviso>);
-  return { guardar, guardando: Boolean(estado.guardando), mensaje };
 }
 
 function Datos({ proyecto }) {

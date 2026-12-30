@@ -19,7 +19,7 @@ export default function Informes() {
   }
   return (
     <Carga de={lectura}>
-      {({ sprint, sprints, informe, opciones, avisos }) => (
+      {({ sprint, sprints, informe, zona, opciones, avisos }) => (
         <div className="pila">
           <div className="fila no-imprimir">
             <label className="en-linea">Informe de
@@ -38,7 +38,7 @@ export default function Informes() {
               alGuardar={(s) => { elegir(s.id); if (s.id === elegido) lectura.recargar(); }}
               alBorrar={() => elegir('')} alCancelar={() => setEditando(null)} />
           ) : (
-            <Informe proyecto={proyecto} sprint={sprint} informe={informe} alResumir={lectura.recargar} />
+            <Informe proyecto={proyecto} sprint={sprint} informe={informe} zona={zona} alResumir={lectura.recargar} />
           )}
         </div>
       )}
@@ -52,7 +52,7 @@ const ESTADO_SPRINT = {
   terminado: () => 'Terminado',
 };
 
-function Informe({ proyecto, sprint, informe: i, alResumir }) {
+function Informe({ proyecto, sprint, informe: i, zona, alResumir }) {
   return (
     <article className="pila">
       <header>
@@ -94,10 +94,10 @@ function Informe({ proyecto, sprint, informe: i, alResumir }) {
           </div>
           <Tareas titulo="Pendientes" tareas={i.tareasPendientes} vacio="No queda ninguna."
             columna="Fecha límite" valor={(t) => (
-              <>{t.fechaLimite ? fecha(t.fechaLimite) : 'Sin fecha'} {t.retrasada && <Insignia tono="mal">Retrasada</Insignia>}</>
+              <>{t.fechaLimite ? fecha(t.fechaLimite, zona) : 'Sin fecha'} {t.retrasada && <Insignia tono="mal">Retrasada</Insignia>}</>
             )} />
           <Tareas titulo="Completadas" tareas={i.tareasCompletadas} vacio="Ninguna todavía."
-            columna="Cerrada el" valor={(t) => (t.completadaEn ? fecha(t.completadaEn) : 'No se conoce')} />
+            columna="Cerrada el" valor={(t) => (t.completadaEn ? fecha(t.completadaEn, zona) : 'No se conoce')} />
         </>
       )}
     </article>

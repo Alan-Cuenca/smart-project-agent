@@ -27,7 +27,7 @@ export default function Acceso({ sinUsuarios, alEntrar }) {
       <div className="marca"><img src="/icono.svg" alt="" width="28" height="28" />Smart Project Agent</div>
       <h1>Iniciar sesión</h1>
       {sinUsuarios && (
-        <Aviso tono="aviso">Todavía no hay usuarios. Crea el primero en la consola: <code>npm run usuario -- tu@correo.com</code></Aviso>
+        <Aviso tono="aviso">Todavía no hay usuarios. Crea el primero en la consola: <code>docker compose exec app node usuario.js tu@correo.com</code> o, sin Docker, <code>npm run usuario -- tu@correo.com</code></Aviso>
       )}
       {error && <Aviso>{error}</Aviso>}
       <form onSubmit={entrar}>

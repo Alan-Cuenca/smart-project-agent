@@ -22,12 +22,12 @@ export default function Conectar() {
       </div>
       {prueba
         ? <Revisar prueba={prueba} alVolver={() => setPrueba(null)} />
-        : <Carga de={conectores}>{(d) => <Elegir conectores={d.conectores} alLeer={setPrueba} />}</Carga>}
+        : <Carga de={conectores}>{(d) => <Elegir conectores={d.conectores} ia={d.ia} alLeer={setPrueba} />}</Carga>}
     </div>
   );
 }
 
-function Elegir({ conectores, alLeer }) {
+function Elegir({ conectores, ia, alLeer }) {
   const [tipo, setTipo] = useState((conectores.find((c) => c.disponible && c.tipo !== 'demo') ?? conectores.find((c) => c.disponible) ?? conectores[0]).tipo);
   const [config, setConfig] = useState({});
   const [error, setError] = useState(null);
@@ -57,6 +57,17 @@ function Elegir({ conectores, alLeer }) {
       {!conector.disponible && (
         <Aviso tono="aviso">Faltan las credenciales de {conector.nombre} en el archivo <code>.env</code> del servidor.</Aviso>
       )}
+      {conector.disponible && tipo !== 'demo' && (ia.disponible
+        ? (
+          <>
+            <p className="ayuda">
+              IA para las auditorías y preguntas: {ia.nombre} ({ia.modelo}).
+              {ia.respaldos.length > 0 && ` Si falla, se probará con ${ia.respaldos.join(', ')}.`}
+            </p>
+            {ia.avisos.map((a) => <Aviso key={a} tono="aviso">{a}</Aviso>)}
+          </>
+        )
+        : <Aviso tono="aviso">Puedes conectar el proyecto, pero no auditarlo ni hacer preguntas. {ia.motivo}</Aviso>)}
       {conector.disponible && conector.campos.map((campo) => (campo.esTablero && conector.listaTableros
         ? <ElegirTablero key={`${tipo}-${campo.nombre}`} tipo={tipo} campo={campo} valor={config[campo.nombre] ?? ''}
             alCambiar={(valor) => setConfig({ ...config, [campo.nombre]: valor })} />
@@ -110,13 +121,18 @@ function Revisar({ prueba, alVolver }) {
 
   const crear = async (evento) => {
     evento.preventDefault();
-    const { nombre, emailGestor, repositorioUrl } = Object.fromEntries(new FormData(evento.target));
+    const { nombre, emailGestor, repositorioUrl, simulacion, programar } = Object.fromEntries(new FormData(evento.target));
     setGuardando(true);
     setError(null);
     try {
       const proyecto = await pedir('/proyectos', {
         method: 'POST',
-        cuerpo: { nombre, emailGestor, repositorioUrl: repositorioUrl.trim() || null, fuente: prueba.fuente, mapaEstados: mapa },
+        cuerpo: { nombre, emailGestor, repositorioUrl: repositorioUrl.trim() || null, fuente: prueba.fuente, mapaEstados: mapa,
+          // La de quien conecta es mejor suposición que la del servidor, que suele ser UTC.
+          ajustes: { zona: Intl.DateTimeFormat().resolvedOptions().timeZone, simulacion: simulacion === 'on',
+            programacion: { diaria: { activa: programar === 'on' }, semanal: { activa: programar === 'on' } },
+          },
+        },
       });
       proyectos.recargar();
       navegar(`/proyectos/${proyecto.id}`);
@@ -141,6 +157,14 @@ function Revisar({ prueba, alVolver }) {
           defaultValue={['github', 'gitlab'].includes(prueba.fuente.tipo) ? prueba.tablero.url : ''} />
         <span className="ayuda" id="ayuda-repo">Sirve para comparar el tablero con la actividad del código.</span>
       </label>
+      <div>
+        <label className="opcion"><input type="checkbox" name="programar" defaultChecked aria-describedby="ayuda-programar" />Auditar y enviar informes automáticamente</label>
+        <span className="ayuda" id="ayuda-programar">Auditoría de lunes a viernes a las 08:00 e informe los viernes a las 17:00. Puedes cambiarlo en Ajustes.</span>
+      </div>
+      <div>
+        <label className="opcion"><input type="checkbox" name="simulacion" aria-describedby="ayuda-simulacion" />Empezar en modo simulación</label>
+        <span className="ayuda" id="ayuda-simulacion">Podrás probar todo el proceso sin que ninguna aprobación modifique el tablero.</span>
+      </div>
       <EditorEstados columnas={prueba.columnas} mapa={mapa} alCambiar={setMapa} />
       {error && <Aviso>{error}</Aviso>}
       <button className="principal" disabled={guardando}>{guardando ? 'Creando…' : 'Crear proyecto'}</button>
