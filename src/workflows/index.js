@@ -1,155 +1,107 @@
-import { fetchTrelloBoardSnapshot } from '../integrations/trello.js';
-import { analizarPlanificacion } from '../agents/ejecutor.js';
-import { revisarPropuesta } from '../agents/revisor.js';
-import { evaluarAprobacion } from '../agents/aprobador.js';
-import { loadProjectConfig } from '../config/index.js';
-import { sendProjectAlert, enviarSolicitudAprobacion } from '../notifications/mailer.js';
+import { leerActividad } from '../codigo/index.js';
+import { agentesPara } from '../agents/index.js';
+import { crearConector } from '../connectors/index.js';
+import { construirSnapshot } from '../core/snapshot.js';
+import { analizarCodigo } from '../core/discrepancias.js';
+import { filtrarPropuestas } from '../core/acciones.js';
+import { enviarSolicitudAprobacion } from '../notifications/mailer.js';
 
-/**
- * Registra un mensaje formateado con marca de tiempo ISO en consola.
- * @param {string} etapa 
- * @param {string} mensaje 
- */
-const logEtapa = (etapa, mensaje) => {
-  const timestamp = new Date().toISOString();
-  console.log(`[${timestamp}] [${etapa}] ${mensaje}`);
+const dictamenSinTareasAbiertas = (proyecto, { metricas: { total }, codigo }) => {
+  const discrepancias = codigo?.discrepancias?.length ?? 0;
+  const resumen = (total === 0
+    ? 'El tablero no tiene tareas.'
+    : `Tareas completadas: ${total} de ${total}. No hay cambios que proponer.`)
+    + (discrepancias ? ` Discrepancias con el código: ${discrepancias}.` : '');
+  return {
+    // Una tarea dada por hecha sin su código fusionado pone en duda el avance.
+    overallRisk: codigo?.discrepancias?.some((d) => d.tipo === 'HECHA_SIN_FUSIONAR') ? 'MEDIO' : 'BAJO',
+    executiveSummary: resumen,
+    actionItems: [],
+    emailSubject: `${proyecto.nombre}: sin tareas abiertas`,
+    emailBodyMarkdown: resumen,
+  };
 };
 
-/**
- * Orquestador Principal del Sistema Multiagente (Smart Project Agent).
- * Ejecuta en secuencia estricta el pipeline:
- * Paso A: Extracción de datos de Trello (Integración)
- * Paso B: Detección analítica y propuesta inicial (Agente Ejecutor)
- * Paso C: Filtro de calidad y control de alucinaciones (Agente Revisor)
- * Paso D: Evaluación de impacto, gobernanza HITL y dictamen final (Agente Aprobador)
- * 
- * @param {Object} [opciones={}]
- * @param {string} [opciones.boardId] - ID específico del tablero de Trello (opcional).
- * @param {Object} [opciones.configProyecto] - Sobreescritura opcional de la configuración del proyecto.
- * @param {boolean} [opciones.notificarPM=false] - Si es true, envía automáticamente el correo al Gestor vía Mailer.
- * @returns {Promise<Object>} Paquete integral con las salidas trazables de cada etapa y el dictamen final.
- */
-export async function ejecutarFlujoSeguimiento(opciones = {}) {
-  const inicioTimestamp = new Date().toISOString();
-  logEtapa('INICIO_FLUJO', '=======================================================');
-  logEtapa('INICIO_FLUJO', 'Iniciando Flujo Secuencial: Ejecutor -> Revisor -> Aprobador');
-  logEtapa('INICIO_FLUJO', '=======================================================');
-
+/** El código complementa al tablero: si no se puede leer, la auditoría sigue y lo deja anotado. */
+async function leerCodigo(proyecto, snapshot, leer, log) {
   try {
-    // 0. Cargar configuración agnóstica del proyecto
-    const config = opciones.configProyecto || loadProjectConfig();
-    const projectName = config?.projectName || 'Proyecto Genérico';
-    logEtapa('CONFIGURACION', `Proyecto cargado: "${projectName}" | PM: ${config?.projectManagerEmail || 'No asignado'}`);
-
-    // =========================================================================
-    // PASO A: INTEGRACIÓN TRELLO (Snapshot Ground Truth)
-    // =========================================================================
-    console.log('📋 [Trello] Extrayendo datos y métricas del tablero...');
-    logEtapa('PASO_A_TRELLO', 'Consultando snapshot del tablero de Trello...');
-    const snapshotTrello = await fetchTrelloBoardSnapshot(opciones.boardId);
-    
-    logEtapa(
-      'PASO_A_TRELLO',
-      `Snapshot obtenido con éxito: Tablero "${snapshotTrello.board?.name}" | ` +
-      `Total tarjetas: ${snapshotTrello.metrics?.totalCards} | ` +
-      `Vencidas: ${snapshotTrello.metrics?.overdueCards} | ` +
-      `En progreso: ${snapshotTrello.metrics?.pendingCards}`
-    );
-
-    // =========================================================================
-    // PASO B: AGENTE EJECUTOR (Detección y Propuesta Inicial)
-    // =========================================================================
-    console.log('🤖 [Ejecutor] Analizando tareas...');
-    logEtapa('PASO_B_EJECUTOR', 'Ejecutando Agente Ejecutor para detección matemática de desviaciones...');
-    const salidaEjecutor = await analizarPlanificacion(snapshotTrello, config);
-    
-    logEtapa('PASO_B_EJECUTOR', 'Propuesta analítica generada exitosamente por el Agente Ejecutor.');
-
-    // =========================================================================
-    // PASO C: AGENTE REVISOR (Filtro de Calidad y Anti-Alucinaciones)
-    // =========================================================================
-    console.log('🕵️‍♂️ [Revisor] Validando...');
-    logEtapa('PASO_C_REVISOR', 'Ejecutando Agente Revisor para contrastar contra Ground Truth...');
-    const salidaRevisor = await revisarPropuesta(salidaEjecutor, snapshotTrello, config);
-
-    logEtapa(
-      'PASO_C_REVISOR',
-      `Revisión finalizada. Dictamen: ${salidaRevisor.qualityVerdict} | ` +
-      `Puntaje de coherencia: ${salidaRevisor.consistencyScore}/100 | ` +
-      `Acciones verificadas: ${salidaRevisor.verifiedActions?.length || 0} | ` +
-      `Alucinaciones corregidas: ${salidaRevisor.detectedHallucinations?.length || 0}`
-    );
-
-    // =========================================================================
-    // PASO D: AGENTE APROBADOR (Gobernanza HITL y Paquete de Autorización)
-    // =========================================================================
-    console.log('✅ [Aprobador] Generando dictamen...');
-    logEtapa('PASO_D_APROBADOR', 'Ejecutando Agente Aprobador para evaluación de impacto y gobernanza...');
-    const dictamenAprobador = await evaluarAprobacion(salidaRevisor, snapshotTrello, config);
-
-    logEtapa(
-      'PASO_D_APROBADOR',
-      `Dictamen de gobernanza emitido con éxito. Riesgo Global: ${dictamenAprobador.overallRisk} | ` +
-      `Solicitudes de cambio preparadas: ${dictamenAprobador.actionItems?.length || 0} | ` +
-      `Regla HITL activa: SÍ`
-    );
-
-    // =========================================================================
-    // PASO OPCIONAL: NOTIFICACIÓN DINÁMICA AL PM (MAILER)
-    // =========================================================================
-    let notificacionResultado = null;
-    if (opciones.notificarPM) {
-      console.log('📧 [Mailer] Despachando notificación de aprobación interactiva al Gestor...');
-      logEtapa('NOTIFICACION', `Enviando solicitud de aprobación interactiva al Gestor (${config.projectManagerEmail})...`);
-      try {
-        notificacionResultado = await enviarSolicitudAprobacion(dictamenAprobador, config);
-        logEtapa('NOTIFICACION', `Correo de aprobación interactivo enviado exitosamente (Acciones: ${notificacionResultado.registeredActionsCount}).`);
-      } catch (mailError) {
-        logEtapa('NOTIFICACION_WARN', `No se pudo enviar el correo: ${mailError.message}`);
-      }
-    }
-
-    const finTimestamp = new Date().toISOString();
-    logEtapa('FIN_FLUJO', `Flujo completado exitosamente a las ${finTimestamp}.`);
-
-    return {
-      success: true,
-      metadata: {
-        projectName,
-        inicioTimestamp,
-        finTimestamp,
-        boardId: snapshotTrello.board?.id,
-      },
-      trelloSnapshot: snapshotTrello,
-      ejecutorOutput: salidaEjecutor,
-      revisorOutput: salidaRevisor,
-      aprobadorVerdict: dictamenAprobador,
-      notificacion: notificacionResultado,
-    };
-
+    const actividad = await leer(proyecto);
+    if (!actividad) return null;
+    const codigo = analizarCodigo(snapshot, actividad);
+    log(`Código: ${codigo.commits} commits recientes, ${codigo.discrepancias.length} discrepancia(s) con el tablero.`);
+    return codigo;
   } catch (error) {
-    logEtapa('ERROR_FATAL', `Fallo durante el flujo: ${error.message}`);
-    throw error;
+    log(`No se pudo leer el código: ${error.message}`);
+    return { error: error.message };
   }
 }
 
 /**
- * Orquestador Principal para la Auditoría Manual Inmediata del Sistema Multiagente.
- * Encapsula todo el flujo secuencial de extremo a extremo:
- * Extraer datos de Trello -> Ejecutor -> Revisor -> Aprobador -> Mailer (Gestor del Proyecto)
- * 
- * @param {Object} [opciones={}]
- * @returns {Promise<Object>} Paquete integral con las salidas de cada etapa y el dictamen final.
+ * Audita un proyecto: Conector -> Ejecutor -> Revisor -> Aprobador -> validación -> base de datos.
+ * Las propuestas quedan pendientes; aquí nunca se modifica la aplicación de origen.
+ *
+ * @param {Object} repos - Repositorios de `src/db`.
+ * @param {Object} proyecto
+ * @param {Object} [opciones]
+ * @param {boolean} [opciones.notificar=false] - Envía las propuestas al gestor por correo.
+ * @param {Object} [opciones.conector] - Sustituye al conector del proyecto (pruebas).
+ * @param {Function} [opciones.leerActividad] - Sustituye a la lectura del repositorio (pruebas).
+ * @param {Object} [opciones.agentes] - Sustituye a los agentes (pruebas).
+ * @param {Function} [opciones.enviarCorreo] - Sustituye al envío de correo (pruebas).
  */
-export async function ejecutarAuditoriaManual(opciones = {}) {
-  console.log('\n🚀 [Auditoría Manual] Iniciando pipeline multiagente...');
-  return await ejecutarFlujoSeguimiento({
-    notificarPM: true,
-    ...opciones,
-  });
-}
+export async function auditarProyecto(repos, proyecto, opciones = {}) {
+  const log = (mensaje) => console.log(`[Auditoría] [${proyecto.nombre}] ${mensaje}`);
+  const auditoriaId = repos.auditorias.iniciar(proyecto.id);
 
-export default {
-  ejecutarFlujoSeguimiento,
-  ejecutarAuditoriaManual,
-};
+  let resultado;
+  try {
+    const conector = opciones.conector ?? crearConector(proyecto.fuente);
+    const agentes = opciones.agentes ?? agentesPara(proyecto);
+
+    log(`Leyendo datos de "${conector.tipo}"...`);
+    const snapshot = construirSnapshot(await conector.obtenerDatos(), proyecto.mapaEstados);
+    const { total, retrasadas, porcentajeAvance } = snapshot.metricas;
+    log(`${total} tareas, ${retrasadas} retrasadas, ${porcentajeAvance}% de avance.`);
+
+    snapshot.codigo = await leerCodigo(proyecto, snapshot, opciones.leerActividad ?? leerActividad, log);
+
+    let revision = null;
+    let dictamen;
+    if (snapshot.metricas.abiertas === 0) {
+      // Sin nada que corregir, la IA solo podría gastar cuota o inventar acciones.
+      log('No hay tareas abiertas: no se consulta a los agentes.');
+      dictamen = dictamenSinTareasAbiertas(proyecto, snapshot);
+    } else {
+      log('Ejecutor analizando...');
+      const propuesta = await agentes.analizarPlanificacion(snapshot, proyecto);
+      log('Revisor contrastando con los datos reales...');
+      revision = await agentes.revisarPropuesta(propuesta, snapshot, proyecto, conector.capacidades);
+      log('Aprobador preparando el dictamen...');
+      dictamen = await agentes.evaluarAprobacion(revision, snapshot, proyecto, conector.capacidades);
+    }
+
+    const { validas, descartadas } = filtrarPropuestas(dictamen, revision, snapshot, conector.capacidades);
+    for (const { codigo, motivo } of descartadas) log(`Propuesta ${codigo} descartada: ${motivo}`);
+
+    const acciones = repos.auditorias.completar(auditoriaId, {
+      snapshot, dictamen: { ...dictamen, descartadas }, acciones: validas,
+    });
+    log(`Completada: ${acciones.length} propuesta(s) pendiente(s), ${descartadas.length} descartada(s).`);
+    resultado = { auditoriaId, snapshot, revision, dictamen, acciones, descartadas };
+  } catch (error) {
+    repos.auditorias.fallar(auditoriaId, error.message);
+    throw error;
+  }
+
+  // Un fallo del correo no invalida la auditoría, que ya está guardada.
+  let correoEnviado = false;
+  if (opciones.notificar && resultado.acciones.length > 0) {
+    try {
+      await (opciones.enviarCorreo ?? enviarSolicitudAprobacion)(proyecto, resultado.dictamen, resultado.acciones);
+      correoEnviado = true;
+    } catch (error) {
+      console.error(`[Auditoría] [${proyecto.nombre}] No se pudo enviar el correo: ${error.message}`);
+    }
+  }
+  return { ...resultado, correoEnviado };
+}

@@ -1,69 +1,5 @@
 import nodemailer from 'nodemailer';
-import dotenv from 'dotenv';
-import { loadProjectConfig } from '../config/index.js';
-
-dotenv.config();
-
-/**
- * Almacén en memoria para registrar y persistir temporalmente las acciones
- * generadas por el Agente Aprobador a la espera de la decisión del Gestor.
- * Estructura: Map<actionId, ActionRecord>
- */
-export const pendingActionsStore = new Map();
-
-/**
- * Registra una acción en el almacén de acciones pendientes.
- * @param {Object} actionData
- * @returns {string} actionId
- */
-export const registrarAccionPendiente = (actionData) => {
-  const actionId = actionData.actionId || actionData.itemCode || `ACT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  const record = {
-    actionId,
-    itemCode: actionData.itemCode || actionId,
-    projectName: actionData.projectName || 'Proyecto Genérico',
-    cardId: actionData.cardId || actionData.trelloExecutionParams?.idCard,
-    cardName: actionData.cardName || 'Tarea Sin Nombre',
-    detectedProblem: actionData.detectedProblem || 'Sin detalle del problema',
-    recommendedAction: actionData.recommendedAction || 'Sin detalle de acción',
-    technicalJustification: actionData.technicalJustification || 'No especificada',
-    impactLevel: actionData.impactLevel || 'MEDIO',
-    trelloExecutionParams: actionData.trelloExecutionParams || { idCard: actionData.cardId },
-    status: 'PENDING', // 'PENDING' | 'APPROVED' | 'REJECTED'
-    createdAt: new Date().toISOString(),
-    resolvedAt: null,
-  };
-
-  pendingActionsStore.set(actionId, record);
-  return actionId;
-};
-
-/**
- * Obtiene una acción pendiente del almacén.
- * @param {string} actionId 
- * @returns {Object|null}
- */
-export const obtenerAccionPendiente = (actionId) => {
-  return pendingActionsStore.get(actionId) || null;
-};
-
-/**
- * Actualiza el estado de una acción pendiente.
- * @param {string} actionId 
- * @param {'APPROVED'|'REJECTED'} status 
- * @returns {Object}
- */
-export const actualizarEstadoAccion = (actionId, status) => {
-  const action = pendingActionsStore.get(actionId);
-  if (!action) {
-    throw new Error(`Acción con ID "${actionId}" no encontrada en el almacén.`);
-  }
-
-  action.status = status;
-  action.resolvedAt = new Date().toISOString();
-  pendingActionsStore.set(actionId, action);
-  return action;
-};
+import { escapar } from './html.js';
 
 /**
  * Crea y retorna el transportador de Nodemailer configurado con variables de entorno.
@@ -81,17 +17,8 @@ export const createTransporter = () => {
   });
 };
 
-/**
- * Construye la plantilla HTML interactiva con diseño profesional para el correo del Gestor.
- * @param {Object} params
- * @param {string} params.projectName
- * @param {string} params.overallRisk
- * @param {string} params.executiveSummary
- * @param {Array} params.actionItemsConIds
- * @param {string} params.baseUrl
- * @returns {string} HTML completo
- */
-const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, actionItemsConIds, baseUrl }) => {
+/** Construye el correo con las propuestas pendientes. */
+export const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, acciones, baseUrl }) => {
   const getBadgeColor = (risk) => {
     switch (risk?.toUpperCase()) {
       case 'CRITICO': return '#dc2626';
@@ -103,18 +30,17 @@ const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, act
 
   const riskColor = getBadgeColor(overallRisk);
 
-  const actionCardsHtml = actionItemsConIds.map((item) => {
-    const approveUrl = `${baseUrl}/webhook/decision?actionId=${encodeURIComponent(item.actionId)}&decision=approve`;
-    const rejectUrl = `${baseUrl}/webhook/decision?actionId=${encodeURIComponent(item.actionId)}&decision=reject`;
-    const impactColor = getBadgeColor(item.impactLevel);
+  const actionCardsHtml = acciones.map((item) => {
+    const enlace = `${baseUrl}/propuestas/${encodeURIComponent(item.id)}`;
+    const impactColor = getBadgeColor(item.impacto);
 
     return `
       <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 24px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.04);">
         <!-- Encabezado de la Tarjeta -->
         <div style="background-color: #f8fafc; padding: 14px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
-          <strong style="color: #0f172a; font-size: 16px;">📌 [${item.itemCode}] ${item.cardName}</strong>
+          <strong style="color: #0f172a; font-size: 16px;">📌 [${escapar(item.codigo)}] ${escapar(item.tareaNombre)}</strong>
           <span style="background-color: ${impactColor}; color: #ffffff; font-size: 11px; font-weight: bold; padding: 3px 10px; border-radius: 9999px; text-transform: uppercase;">
-            Impacto: ${item.impactLevel}
+            Impacto: ${escapar(item.impacto)}
           </span>
         </div>
 
@@ -122,36 +48,32 @@ const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, act
           <!-- Problema -->
           <div style="margin-bottom: 14px;">
             <span style="font-size: 12px; font-weight: bold; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">Problema Detectado</span>
-            <p style="margin: 4px 0 0 0; color: #334155; font-size: 14px; line-height: 1.5;">${item.detectedProblem}</p>
+            <p style="margin: 4px 0 0 0; color: #334155; font-size: 14px; line-height: 1.5;">${escapar(item.problema)}</p>
           </div>
 
           <!-- Acción Recomendada -->
           <div style="margin-bottom: 14px; background-color: #f0fdf4; border-left: 4px solid #16a34a; padding: 12px 14px; border-radius: 4px;">
             <span style="font-size: 12px; font-weight: bold; color: #166534; text-transform: uppercase; letter-spacing: 0.5px;">Acción Correctiva Propuesta</span>
-            <p style="margin: 4px 0 0 0; color: #14532d; font-size: 14px; line-height: 1.5; font-weight: 500;">${item.recommendedAction}</p>
+            <p style="margin: 4px 0 0 0; color: #14532d; font-size: 14px; line-height: 1.5; font-weight: 500;">${escapar(item.recomendacion)}</p>
           </div>
 
           <!-- Justificación Técnica -->
           <div style="margin-bottom: 20px;">
             <span style="font-size: 12px; font-weight: bold; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">Justificación Técnica</span>
-            <p style="margin: 4px 0 0 0; color: #475569; font-size: 13px; line-height: 1.5; font-style: italic;">"${item.technicalJustification}"</p>
+            <p style="margin: 4px 0 0 0; color: #475569; font-size: 13px; line-height: 1.5; font-style: italic;">"${escapar(item.justificacion)}"</p>
           </div>
 
-          <!-- Parámetros Trello a modificar -->
-          ${item.trelloExecutionParams?.due ? `
+          <!-- Cambio exacto -->
           <div style="margin-bottom: 20px; font-size: 12px; color: #475569; background-color: #f1f5f9; padding: 8px 12px; border-radius: 6px;">
-            🗓️ <strong>Nueva Fecha Límite propuesta:</strong> ${new Date(item.trelloExecutionParams.due).toLocaleString()}
-          </div>` : ''}
+            <strong>Antes:</strong> ${escapar(item.antes)}<br>
+            <strong>Cambio propuesto:</strong> ${escapar(item.cambio)}
+          </div>
 
-          <!-- Botones de Acción (Human-in-the-Loop) -->
+          <!-- Abre la propuesta; la decisión se confirma allí, con sesión iniciada -->
           <div style="border-top: 1px solid #f1f5f9; padding-top: 16px; text-align: center;">
-            <a href="${approveUrl}" 
-               style="background-color: #10b981; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block; margin-right: 12px; box-shadow: 0 2px 4px rgba(16, 185, 129, 0.2);">
-              ✓ Aprobar Modificación
-            </a>
-            <a href="${rejectUrl}" 
-               style="background-color: #ef4444; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block; box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2);">
-              ✗ Rechazar
+            <a href="${escapar(enlace)}" 
+               style="background-color: #166534; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
+              Revisar propuesta
             </a>
           </div>
         </div>
@@ -165,7 +87,7 @@ const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, act
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Solicitud de Aprobación - ${projectName}</title>
+    <title>Solicitud de Aprobación - ${escapar(projectName)}</title>
   </head>
   <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
     <div style="max-width: 650px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
@@ -174,7 +96,7 @@ const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, act
       <div style="background-color: #0f172a; padding: 28px; text-align: center;">
         <span style="color: #38bdf8; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px;">Smart Project Agent • Human-in-the-Loop</span>
         <h1 style="color: #ffffff; margin: 8px 0 0 0; font-size: 22px; font-weight: 700;">Solicitud de Autorización de Cambios</h1>
-        <p style="color: #94a3b8; margin: 6px 0 0 0; font-size: 14px;">Proyecto: <strong>${projectName}</strong></p>
+        <p style="color: #94a3b8; margin: 6px 0 0 0; font-size: 14px;">Proyecto: <strong>${escapar(projectName)}</strong></p>
       </div>
 
       <!-- Cuerpo del Mensaje -->
@@ -184,22 +106,22 @@ const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, act
         <div style="background-color: #f1f5f9; border-radius: 8px; padding: 16px; margin-bottom: 24px; display: flex; align-items: center; justify-content: space-between;">
           <div>
             <span style="font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase;">Diagnóstico General:</span>
-            <p style="margin: 2px 0 0 0; font-size: 14px; color: #1e293b; font-weight: 500;">${executiveSummary}</p>
+            <p style="margin: 2px 0 0 0; font-size: 14px; color: #1e293b; font-weight: 500;">${escapar(executiveSummary)}</p>
           </div>
           <div style="text-align: right; margin-left: 12px;">
             <span style="background-color: ${riskColor}; color: #ffffff; font-size: 12px; font-weight: bold; padding: 4px 12px; border-radius: 9999px;">
-              RIESGO: ${overallRisk}
+              RIESGO: ${escapar(overallRisk)}
             </span>
           </div>
         </div>
 
         <!-- Política de Gobernanza -->
         <div style="border: 1px dashed #cbd5e1; background-color: #fafafa; border-radius: 8px; padding: 12px 16px; margin-bottom: 28px; font-size: 12px; color: #475569; line-height: 1.5;">
-          🔒 <strong>Regla de Gobernanza Activa:</strong> Ningún cambio ha sido aplicado aún en Trello. Por favor, evalúa cada propuesta individualmente y haz clic en el botón correspondiente para autorizar o desestimar la ejecución.
+          🔒 <strong>Regla de Gobernanza Activa:</strong> Ningún cambio ha sido aplicado aún en el tablero. Abre cada propuesta para aprobarla o rechazarla; se te pedirá iniciar sesión.
         </div>
 
         <h2 style="font-size: 16px; color: #0f172a; margin-bottom: 16px; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px;">
-          Propuestas Pendientes de Decisión (${actionItemsConIds.length}):
+          Propuestas Pendientes de Decisión (${acciones.length}):
         </h2>
 
         ${actionCardsHtml}
@@ -219,98 +141,35 @@ const generarHtmlAprobacion = ({ projectName, overallRisk, executiveSummary, act
 };
 
 /**
- * Envía la solicitud interactiva de aprobación al Gestor del Proyecto.
- * Registra previamente cada acción en el almacén en memoria para permitir su resolución interactiva.
- * 
- * @param {Object} datosDictamen - Salida estructurada proveniente del Agente Aprobador.
- * @param {Object} [configProyecto] - Configuración del proyecto.
- * @returns {Promise<Object>} Resultado del envío y lista de acciones registradas.
+ * Envía al gestor las propuestas ya guardadas, con un enlace para revisar cada una.
  */
-export async function enviarSolicitudAprobacion(datosDictamen, configProyecto = null) {
-  try {
-    if (!datosDictamen) {
-      throw new Error('[Mailer] Se requiere el objeto de datos del dictamen del Agente Aprobador.');
-    }
-
-    const config = configProyecto || (() => {
-      try {
-        return loadProjectConfig();
-      } catch {
-        return { projectName: 'Proyecto Genérico' };
-      }
-    })();
-
-    const recipient = config.projectManagerEmail || datosDictamen.projectMetadata?.projectManagerEmail;
-    if (!recipient) {
-      throw new Error('[Mailer] projectManagerEmail no configurado en project.config.json ni en el dictamen.');
-    }
-
-    const projectName = config.projectName || datosDictamen.projectMetadata?.projectName || 'Proyecto Genérico';
-    const baseUrl = process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
-
-    // 1. Registrar cada acción en el almacén en memoria con su actionId
-    const actionItemsRaw = datosDictamen.actionItems || [];
-    const actionItemsConIds = actionItemsRaw.map((item, idx) => {
-      const actionId = registrarAccionPendiente({
-        ...item,
-        itemCode: item.itemCode || `ACC-${idx + 1}`,
-        projectName,
-      });
-
-      return {
-        ...item,
-        actionId,
-        itemCode: item.itemCode || `ACC-${idx + 1}`,
-      };
-    });
-
-    // 2. Construir plantilla HTML interactiva
-    const htmlEmail = generarHtmlAprobacion({
-      projectName,
-      overallRisk: datosDictamen.overallRisk || 'MEDIO',
-      executiveSummary: datosDictamen.summaryForPM || datosDictamen.executiveSummary || 'Auditoría de planificación completada.',
-      actionItemsConIds,
+export async function enviarSolicitudAprobacion(proyecto, dictamen, acciones) {
+  const baseUrl = process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+  const info = await createTransporter().sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@smart-project-agent.local',
+    to: proyecto.emailGestor,
+    subject: dictamen.emailSubject || `[Acción Requerida] Aprobación de Cambios para ${proyecto.nombre}`,
+    html: generarHtmlAprobacion({
+      projectName: proyecto.nombre,
+      overallRisk: dictamen.overallRisk,
+      executiveSummary: dictamen.executiveSummary,
+      acciones,
       baseUrl,
-    });
-
-    // 3. Configurar y enviar correo
-    const transporter = createTransporter();
-    const mailOptions = {
-      from: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@smart-project-agent.local',
-      to: recipient,
-      subject: datosDictamen.emailSubject || `[Acción Requerida] Aprobación de Cambios para ${projectName}`,
-      html: htmlEmail,
-      text: datosDictamen.emailBodyMarkdown || `Se requiere su aprobación para ${actionItemsConIds.length} cambios en ${projectName}.`,
-    };
-
-    console.log(`[Mailer] Despachando solicitud de aprobación interactiva a: ${recipient}...`);
-    const info = await transporter.sendMail(mailOptions);
-    console.log(`[Mailer] Correo enviado exitosamente (ID: ${info.messageId}). Acciones registradas: ${actionItemsConIds.length}`);
-
-    return {
-      success: true,
-      messageId: info.messageId,
-      recipient,
-      registeredActionsCount: actionItemsConIds.length,
-      actionIds: actionItemsConIds.map(a => a.actionId),
-    };
-
-  } catch (error) {
-    console.error('[Mailer] Error al enviar solicitud de aprobación:', error.message);
-    throw error;
-  }
+    }),
+    text: `${dictamen.emailBodyMarkdown}\n\nRevisa las propuestas en ${baseUrl}/`,
+  });
+  console.log(`[Mailer] Solicitud de aprobación enviada (ID: ${info.messageId}, propuestas: ${acciones.length}).`);
+  return info;
 }
 
-/**
- * Envío genérico de alertas (compatibilidad previa).
- */
-export const sendProjectAlert = async ({ projectConfig, subject, text, html }) => {
-  const recipient = projectConfig?.projectManagerEmail;
+/** Envío genérico de alertas. */
+export const sendProjectAlert = async ({ proyecto, subject, text, html }) => {
+  const recipient = proyecto?.emailGestor;
   if (!recipient) {
-    throw new Error('Project manager email is missing in the provided project configuration.');
+    throw new Error('El proyecto no tiene correo del gestor.');
   }
 
-  const projectName = projectConfig.projectName || 'Generic Project';
+  const projectName = proyecto.nombre;
   const fullSubject = `[${projectName} Alert] ${subject}`;
   const transporter = createTransporter();
 
@@ -319,7 +178,7 @@ export const sendProjectAlert = async ({ projectConfig, subject, text, html }) =
     to: recipient,
     subject: fullSubject,
     text: text || 'No details provided.',
-    html: html || `<p>${text || 'No details provided.'}</p>`,
+    html: html || `<p>${escapar(text || 'No details provided.')}</p>`,
   };
 
   try {
@@ -330,14 +189,4 @@ export const sendProjectAlert = async ({ projectConfig, subject, text, html }) =
     console.error(`[Mailer] Failed to send alert email to ${recipient}:`, error.message);
     throw error;
   }
-};
-
-export default {
-  createTransporter,
-  sendProjectAlert,
-  enviarSolicitudAprobacion,
-  pendingActionsStore,
-  registrarAccionPendiente,
-  obtenerAccionPendiente,
-  actualizarEstadoAccion,
 };
