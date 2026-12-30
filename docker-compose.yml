@@ -1,0 +1,54 @@
+# Inicia la aplicación y su base de datos:  docker compose up -d
+# Solo la base, para ejecutar la aplicación con Node:  docker compose up -d db
+name: smart-project-agent
+
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Las credenciales de Trello, Gemini, etc. Sin este archivo funciona con los datos de demostración.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://agente:agente@db:5432/agente
+      HOST: 0.0.0.0
+      PORT: 3000
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:${PORT:-3000}}
+      # Decide a qué día pertenece cada fecha.
+      TZ: ${TZ:-America/Guayaquil}
+    # Permite usar una IA que se ejecute en este equipo, como Ollama, también en Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agente
+      POSTGRES_DB: agente
+      # Solo se puede acceder desde este equipo.
+      POSTGRES_PASSWORD: agente
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agente -d agente"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  datos:
