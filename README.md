@@ -251,6 +251,8 @@ El correo solo enlaza a la propuesta; la decisión se confirma en la página. Un
 | `RECHAZADA` | Descartada por el gestor |
 | `OBSOLETA` | La tarea cambió, se completó o hay una auditoría más reciente |
 
+Los comentarios se publican con una firma que indica que vienen del agente y que el gestor los aprobó.
+
 Cada paso queda en el historial con fecha y usuario. La base de datos impide editarlo o borrarlo.
 
 ## API
@@ -291,3 +293,8 @@ Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
 2. Regístrala en `src/connectors/index.js` con los `campos` que pedirá el formulario de conexión.
 
 `src/connectors/demo.js` es el ejemplo más corto. Las credenciales van en `.env`, nunca en la base de datos.
+
+## Autores
+
+- **Alan Puruncajas** ([Alan-Cuenca](https://github.com/Alan-Cuenca)): primera versión del proyecto, con el cliente de Trello, los agentes Ejecutor, Revisor y Aprobador, la aprobación por correo y el paso a Gemini.
+- **Jorge Sailema** ([JorgeAlexand1](https://github.com/JorgeAlexand1)): validación de acciones, métricas, integración con GitHub, almacenamiento en Supabase, seguridad, tests y despliegue.

@@ -167,3 +167,11 @@ test('un modelo que no responde cede el turno, y el error final explica cada int
   await assert.rejects(preguntar(), /\[Prueba\] Ningún modelo de IA respondió\. Gemini \(a\): La IA tardó.*Gemini \(b\): La IA tardó/);
   assert.deepEqual(consultados, ['a', 'b'], 'el tiempo total también tiene un tope');
 });
+
+test('las variables vacías, como llegan de GitHub Actions, equivalen a no definirlas', (t) => {
+  configurar(t, { GEMINI_API_KEY: 'k', GEMINI_MODEL: '', IA_PROVEEDOR: '', IA_RESPALDOS: '', GEMINI_FALLBACK_MODELS: '', IA_TIMEOUT_MS: '' });
+  const { modelo, respaldos } = estadoIA();
+  assert.ok(modelo);
+  assert.ok(respaldos.length > 0);
+  assert.ok(!respaldos.includes(modelo));
+});
