@@ -25,3 +25,8 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Local database
+data/
+
+# Built web interface
+web/dist/
