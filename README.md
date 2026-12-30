@@ -5,7 +5,7 @@ Agente que audita proyectos, detecta retrasos y problemas de carga, y propone ca
 ## Arquitectura
 
 ```
-Conector (Trello, Jira, GitHub o GitLab Issues, demo) -> Modelo común + código -> Ejecutor -> Revisor -> Aprobador -> Validación -> SQLite -> Correo
+Conector (Trello, Jira, GitHub o GitLab Issues, demo) -> Modelo común + código -> Ejecutor -> Revisor -> Aprobador -> Validación -> Postgres -> Correo
                                                                                    |
 Conector <- Relectura del tablero <- Aprobación con sesión iniciada <--------------+
 ```
@@ -21,9 +21,9 @@ src/
 ├── rutas/          # API y archivos de la interfaz
 ├── connectors/     # Un archivo por aplicación, más el registro
 ├── codigo/         # Actividad del repositorio (commits, ramas y PR)
-├── agents/         # Ejecutor, Revisor y Aprobador (Gemini) y su versión simulada
-├── workflows/      # Auditoría y reporte semanal
-├── db/             # SQLite: proyectos, auditorías, acciones, usuarios e historial
+├── agents/         # Ejecutor, Revisor y Aprobador (Gemini, Claude u OpenAI) y su versión simulada
+├── workflows/      # Auditoría, informes y tareas programadas
+├── db/             # Postgres: proyectos, auditorías, acciones, usuarios e historial
 ├── notifications/  # Correo
 └── app.js          # Servidor
 web/                # Interfaz (React + Vite)
@@ -31,22 +31,84 @@ web/                # Interfaz (React + Vite)
 
 ## Inicio rápido
 
-Requiere Node.js 22.13 o superior.
+Solo necesitas [Docker](https://docs.docker.com/get-started/get-docker/).
+
+```bash
+git clone https://github.com/Alan-Cuenca/smart-project-agent.git
+cd smart-project-agent
+docker compose up -d --build
+docker compose exec app node usuario.js tu@correo.com   # Crea tu usuario; pide la contraseña sin mostrarla
+```
+
+Abre <http://localhost:3000>, inicia sesión y elige **Conectar proyecto → Datos de demostración**. No hace falta ninguna credencial: el proyecto y sus agentes son simulados.
+
+El primer usuario es administrador. Para añadir más, repite el último comando con otro correo.
+
+| Para… | Comando |
+|---|---|
+| Aplicar cambios de `.env` | `docker compose up -d` |
+| Actualizar tras un `git pull` | `docker compose up -d --build` |
+| Ver qué ocurre | `docker compose logs -f app` |
+| Detenerlo, conservando los datos | `docker compose down` |
+| Borrar también todos los datos | `docker compose down -v` |
+
+Si el puerto 3000 está ocupado, pon otro en `PORT` dentro de `.env`.
+
+## Configurarlo a tu gusto
+
+Copia `.env.example` a `.env`, completa solo lo que vayas a usar y ejecuta `docker compose up -d`.
+
+**Aplicaciones.** Puedes usar varias a la vez; cada proyecto elige la suya al conectarlo.
+
+| Aplicación | Variables |
+|---|---|
+| Trello | `TRELLO_API_KEY`, `TRELLO_TOKEN` |
+| GitHub Issues | `GITHUB_TOKEN` |
+| GitLab Issues | `GITLAB_TOKEN` y, si es tu propia instalación, `GITLAB_URL` |
+| Jira Cloud | `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` |
+
+**IA de los agentes.** Se usa una para todos los proyectos. Si configuras varias, elige con `IA_PROVEEDOR`.
+
+| `IA_PROVEEDOR` | Variables |
+|---|---|
+| `gemini` | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `claude` | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
+| `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL` y, para servicios compatibles como Ollama, `OPENAI_BASE_URL` |
+
+Si el modelo elegido falla, tarda demasiado o agota su cuota, se prueban los de `IA_RESPALDOS`, en orden: `gemini-flash-latest, claude:claude-haiku-5-5`. Con Gemini ya hay varios por defecto, porque su plan gratuito limita las peticiones de cada modelo. Los datos del proyecto solo se envían a otro proveedor si lo nombras ahí.
+
+Sin IA puedes conectar proyectos y ver su resumen, su código y sus informes, pero no auditarlos ni hacer preguntas.
+
+**Correo.** Opcional: las variables `SMTP_*` permiten avisar al gestor de las propuestas y enviarle el informe semanal. Con Gmail hace falta una [contraseña de aplicación](https://support.google.com/accounts/answer/185833). Define `APP_BASE_URL` con la dirección pública de la aplicación para que los enlaces funcionen desde otros equipos.
+
+**Modo simulación.** Permite probar todo el proceso sin riesgo: al aprobar se lee el tablero y se comprueba el cambio, pero no se envía. Se activa por proyecto en **Ajustes** o, para todo el servidor, con `MODO_SIMULACION=true`. Funciona igual con todas las aplicaciones.
+
+La pantalla **Conectar proyecto** indica qué falta por configurar.
+
+## Publicarlo en internet
+
+[DEPLOY.md](DEPLOY.md) explica cómo hacerlo gratis con Supabase, Render y GitHub Actions, o en tu propio servidor.
+
+## Ejecutarlo con Node
+
+Para desarrollar, o si prefieres no usar Docker para la aplicación. Requiere Node.js 22.13 o superior y una base Postgres.
 
 ```bash
 npm install
-npm run demo   # Datos ficticios: sin credenciales, IA ni correo
-npm test
-```
+npm run demo                       # Auditoría de ejemplo en la consola: sin base, credenciales ni IA
+npm test                           # Usa una base integrada
 
-Para usarlo con un proyecto real, copia `.env.example` a `.env`, completa las credenciales, crea tu usuario e inicia el servidor:
-
-```bash
-npm run usuario -- tu@correo.com   # Pide la contraseña sin mostrarla
+cp .env.example .env
+docker compose up -d db            # O indica tu propio Postgres en DATABASE_URL
+npm run usuario -- tu@correo.com
 npm start                          # Compila la interfaz y abre http://localhost:3000
 ```
 
-Si existe `project.config.json`, se importa como primer proyecto cuando la base está vacía. A partir de ahí manda la base de datos (`data/agente.db`), no ese archivo.
+Las tablas se crean y actualizan solas al iniciar. Para repetir las pruebas contra un Postgres real, define `TEST_DATABASE_URL`; cada una usa un esquema propio y lo borra al terminar.
+
+Con **Supabase**, copia en `DATABASE_URL` la cadena de conexión *Session pooler* y en `DATABASE_CA` su certificado, que se descarga en los ajustes de la base. Las tablas quedan cerradas a la API pública de Supabase.
+
+Si la base está vacía, se importa como primer proyecto la configuración de la versión anterior: el archivo `project.config.json` o, también con Docker, la variable `PROJECT_CONFIG_JSON` con su contenido.
 
 ## Interfaz
 
@@ -64,6 +126,49 @@ Para desarrollarla, ejecuta `npm run dev` y `npm run dev:web` en dos consolas y 
 ## Estados de las columnas
 
 Cada columna corresponde a `pendiente`, `en_curso`, `en_revision` o `hecho`. El sistema lo sugiere por el nombre y se corrige en **Ajustes**. Si tus columnas son fases ("Fase 1: Diseño"), usa «Depende de cada tarea» (`por_tarea`): sus tareas cuentan como pendientes hasta que se marquen como completadas en el tablero.
+
+## Plazo, equipo y alertas
+
+En **Ajustes**, el gestor puede configurar cada proyecto, sea cual sea su aplicación. Todo es opcional:
+
+- **Fecha de entrega:** ninguna propuesta puede fijar una fecha posterior.
+- **Zona horaria:** decide a qué día pertenece cada fecha. Si está vacía, se usa la del servidor.
+- **Equipo:** rol de cada persona, si recibe tareas y con qué usuarios o correos firma sus commits. Nunca se propone asignar una tarea a quien no las recibe. El rol se envía a la IA; esos correos, no.
+
+Las alertas se calculan con reglas fijas, sin IA, y cada una se puede desactivar:
+
+| Severidad | Alerta |
+|---|---|
+| Crítica | La fecha de entrega pasó y quedan tareas |
+| Alta | Tareas vencidas · tareas que vencen después de la entrega · CI fallido en la rama principal |
+| Media | Tareas que vencen pronto (48 horas) · sin responsable · asignadas a quien no recibe tareas · repositorio sin commits (3 días) · funciones nuevas (`feat:`) durante una fase de pruebas |
+| Información | Personas sin rol · una persona reúne el 70% de los commits |
+
+La fase de pruebas se reconoce por el nombre de la primera columna de tipo fase con tareas abiertas (pruebas, validación, integración, despliegue, cierre o capacitación). Las alertas del código necesitan un repositorio; la de CI, permiso para leer Actions en GitHub o los *pipelines* en GitLab.
+
+## Tareas programadas
+
+Cada proyecto tiene dos, en su zona horaria. Se cambian o desactivan en **Ajustes**, donde también se ve el resultado de la última vez.
+
+| Tarea | Por defecto | Correo al gestor |
+|---|---|---|
+| Auditoría | Lunes a viernes, 08:00 | Solo si hay propuestas o alertas altas o críticas |
+| Informe semanal | Viernes, 17:00 | Avance, alertas, próximas entregas y equipo. No usa la IA |
+
+- La auditoría usa la IA y sustituye las propuestas sin decidir de la anterior.
+- Si el servidor estaba apagado a esa hora, la tarea se hace al encenderlo ese mismo día.
+- Si falla, se reintenta a los 20 minutos, hasta tres veces en total. Un correo de auditoría que falla no se reintenta.
+- Sin IA no se audita y sin correo no se envía el informe. Ajustes lo avisa.
+
+El servidor las ejecuta mientras esté encendido. Si se apaga cuando nadie lo usa, otro programa puede encargarse con la misma base de datos:
+
+```bash
+node tareas.js            # Lo que toque y no se haya hecho hoy; se puede repetir, por ejemplo cada 15 minutos
+node tareas.js diaria     # Audita ahora todos los proyectos que tengan activa la auditoría
+node tareas.js semanal    # Envía ahora el informe
+```
+
+Con Docker, `docker compose exec app node tareas.js`. La base registra lo hecho cada día, así que la primera forma no repite lo que ya hizo el servidor. Para que el servidor no las ejecute, define `TAREAS_PROGRAMADAS=no`.
 
 ## GitHub
 
@@ -118,7 +223,7 @@ La fecha de cierre de cada tarea sale del historial de Trello o de la propia tar
 
 Responde con el tablero, la actividad de código, los sprints y la última auditoría. No puede modificar nada. Cada usuario ve solo su conversación y puede hacer 20 consultas cada 10 minutos.
 
-Para responder, se envían a Gemini los datos del proyecto: nombres de tareas y personas, descripciones recortadas, discrepancias y decisiones. No se envían los correos de los usuarios de esta aplicación.
+Para responder, se envían a la IA configurada los datos del proyecto: nombres de tareas y personas, descripciones recortadas, discrepancias y decisiones. No se envían los correos de los usuarios de esta aplicación.
 
 ## Usuarios y permisos
 
@@ -141,6 +246,7 @@ El correo solo enlaza a la propuesta; la decisión se confirma en la página. Un
 | `PENDIENTE` | Espera una decisión |
 | `EJECUTANDO` | Aprobada; se está aplicando |
 | `APLICADA` | El cambio está en el tablero |
+| `SIMULADA` | Aprobada en modo simulación: el cambio era válido y no se envió. Si aún hace falta, la siguiente auditoría lo propondrá de nuevo |
 | `FALLIDA` | No se pudo aplicar; se puede reintentar o rechazar |
 | `RECHAZADA` | Descartada por el gestor |
 | `OBSOLETA` | La tarea cambió, se completó o hay una auditoría más reciente |
@@ -160,7 +266,7 @@ Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
 | `POST /api/conexiones/probar` | Leer un tablero sin guardar nada |
 | `GET`, `POST /api/proyectos` | Listar y crear proyectos |
 | `GET`, `PUT /api/proyectos/:id` | Detalle; cambiar nombre, gestor o repositorio |
-| `GET /api/proyectos/:id/snapshot` | Tablero y métricas actuales, sin IA |
+| `GET /api/proyectos/:id/snapshot` | Tablero, métricas y alertas actuales, sin IA |
 | `GET /api/proyectos/:id/codigo` | Actividad del repositorio y discrepancias, sin IA |
 | `GET /api/proyectos/:id/informe?sprint=:sprintId` | Informe del sprint o, sin él, del proyecto |
 | `POST /api/proyectos/:id/sprints` | Crear un sprint |
@@ -168,12 +274,13 @@ Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
 | `POST /api/proyectos/:id/sprints/:sprintId/resumen` | Redactar su resumen con IA |
 | `GET`, `POST`, `DELETE /api/proyectos/:id/conversacion` | Leer, preguntar o borrar la conversación propia |
 | `PUT /api/proyectos/:id/estados` | Estados de las columnas |
+| `PUT /api/proyectos/:id/ajustes` | Reemplazar entrega, zona horaria, equipo, alertas y simulación |
 | `GET`, `POST /api/proyectos/:id/auditorias` | Auditorías anteriores y nueva auditoría |
 | `GET /api/proyectos/:id/historial` | Últimos 200 eventos |
 | `GET /api/auditorias/:id` | Resultado completo |
 | `GET /api/acciones` | Propuestas por decidir |
 | `GET`, `PUT /api/acciones/:id` | Propuesta con su historial; ajustar su valor |
-| `POST /api/acciones/:id/decision` | `{ "decision": "aprobar", "cambio": "<el que se revisó>" }` o `{ "decision": "rechazar", "motivo": "..." }` |
+| `POST /api/acciones/:id/decision` | `{ "decision": "aprobar", "cambio": "<el que se revisó>", "simulacion": false }` o `{ "decision": "rechazar", "motivo": "..." }` |
 | `POST /webhook/repo-update` | Recibe eventos de repositorio (solo los registra) |
 
 > Por defecto el servidor solo acepta conexiones de este equipo. Para publicarlo usa HTTPS y define `APP_BASE_URL` con `https://`: así la cookie de sesión viaja cifrada y los enlaces del correo funcionan desde fuera.

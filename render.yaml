@@ -1,0 +1,37 @@
+# Blueprint de Render: https://render.com/docs/blueprint-spec
+# Usa la misma imagen que "docker compose up". La base está en Supabase y las tareas programadas,
+# en GitHub Actions (.github/workflows/auditoria.yml). Los pasos están en DEPLOY.md.
+services:
+  - type: web
+    name: smart-project-agent
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    # Solo publica si las pruebas de GitHub pasan.
+    autoDeployTrigger: checksPass
+    healthCheckPath: /health
+    envVars:
+      # Mientras sea "true", ninguna aprobación modifica las aplicaciones. Cámbialo aquí, no en el panel:
+      # Render vuelve a aplicar este archivo y sobrescribe lo que se cambie allí.
+      - key: MODO_SIMULACION
+        value: "true"
+      # El plan gratuito se detiene sin visitas y no permite enviar correo: las hace GitHub Actions.
+      - key: TAREAS_PROGRAMADAS
+        value: "no"
+      - key: TZ
+        value: America/Guayaquil
+      # Render recibe las visitas a través de Cloudflare, que indica aquí la dirección real.
+      - key: CABECERA_IP
+        value: cf-connecting-ip
+      # Secretos. Render los pide al crear el servicio; si ya existe, añádelos en Environment.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TRELLO_API_KEY
+        sync: false
+      - key: TRELLO_TOKEN
+        sync: false

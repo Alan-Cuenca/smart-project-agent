@@ -30,3 +30,6 @@ data/
 
 # Built web interface
 web/dist/
+
+# Database certificate used to create production users
+ca.crt
