@@ -90,6 +90,8 @@ test('explica los fallos de la IA', async (t) => {
   await assert.rejects(preguntar(), /\[Prueba\] ANTHROPIC_API_KEY no es válida/);
   red({ type: 'error', error: { type: 'not_found_error', message: 'x' } }, 404);
   await assert.rejects(preguntar(), /ANTHROPIC_MODEL/);
+  red({ type: 'error', error: { type: 'overloaded_error', message: 'x' } }, 529);
+  await assert.rejects(preguntar(), /saturado/);
   red(deClaude(''));
   await assert.rejects(preguntar(), /no devolvió ninguna respuesta/);
   red(deClaude('esto no es json'));

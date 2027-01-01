@@ -235,6 +235,9 @@ function explicarError(error, proveedor) {
   const texto = error.message ?? String(error);
   if (error.status === 401 || /API_KEY_INVALID|\b401\b/.test(texto)) return { tipo: 'clave', mensaje: `${proveedor.clave} no es válida.` };
   if (error.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(texto)) return { tipo: 'cuota', mensaje: `Se superó la cuota de ${proveedor.nombre}.` };
+  if ([500, 502, 503, 529].includes(error.status) || /\[50[023] |overloaded/i.test(texto)) {
+    return { mensaje: `${proveedor.nombre} está saturado o con problemas. Suele ser pasajero: vuelve a intentarlo en unos minutos.` };
+  }
   if (error.status === 404) return { mensaje: `${proveedor.nombre} no encuentra el modelo. Revisa ${proveedor.variableModelo} e IA_RESPALDOS.` };
   if (error.lc_error_code === 'OUTPUT_PARSING_FAILURE' || error.name === 'OutputParserException') {
     return { mensaje: 'La IA no respondió con el formato esperado. Vuelve a intentarlo o prueba otro modelo.' };
