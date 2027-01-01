@@ -1,0 +1,10 @@
+# Solo entra lo que la imagen necesita: así no se cuela ninguna credencial.
+*
+!package.json
+!package-lock.json
+!src
+!web
+!usuario.js
+!auditar.js
+!tareas.js
+web/dist

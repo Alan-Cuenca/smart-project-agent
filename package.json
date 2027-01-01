@@ -1,31 +1,47 @@
 {
   "name": "smart-project-agent",
   "version": "1.0.0",
-  "description": "",
+  "description": "Agente de seguimiento de proyectos conectable a distintas aplicaciones de gestión",
   "main": "src/app.js",
   "type": "module",
   "scripts": {
+    "build": "vite build web",
+    "prestart": "npm run build",
     "start": "node src/app.js",
-    "dev": "nodemon src/app.js",
-    "test:agent": "node test-run.js",
-    "trello:boards": "node scripts/listar-tableros.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "dev": "nodemon --watch src src/app.js",
+    "dev:web": "vite web",
+    "test": "node --test \"test/*.test.js\"",
+    "usuario": "node usuario.js",
+    "tareas": "node tareas.js",
+    "demo": "node auditar.js --demo",
+    "test:agent": "node auditar.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@langchain/core": "^1.3.7",
+    "@langchain/anthropic": "^1.6.12",
+    "@langchain/core": "^1.5.7",
     "@langchain/google-genai": "^2.3.4",
+    "@langchain/openai": "^1.6.2",
     "axios": "^1.20.0",
     "dotenv": "^18.0.8",
     "express": "^5.3.0",
     "langchain": "^1.5.18",
-    "node-cron": "^4.6.0",
     "nodemailer": "^10.1.7",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "@electric-sql/pglite": "^0.6.4",
+    "@vitejs/plugin-react": "^6.4.0",
+    "nodemon": "^3.1.14",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "vite": "^8.4.6"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

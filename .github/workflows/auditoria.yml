@@ -1,69 +1,80 @@
 name: Auditoría programada
 
-# Ecuador (America/Guayaquil) es UTC-5 todo el año:
-#   13:00 UTC = 08:00 Ecuador (auditoría diaria, lunes a viernes)
-#   22:00 UTC = 17:00 Ecuador (reporte semanal, viernes)
-# Nota: GitHub puede retrasar los cron unos minutos en horas de alta demanda.
+# Cada hora se hace lo que toque según los Ajustes de cada proyecto. La base recuerda lo ya hecho, así que
+# repetir no duplica nada, y si GitHub retrasa o pierde una ejecución la siguiente lo recupera.
 on:
   schedule:
-    - cron: '0 13 * * 1-5'
-    - cron: '0 22 * * 5'
+    # Fuera de la hora en punto, que es cuando GitHub más se retrasa.
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       tarea:
         description: 'Tarea a ejecutar'
         required: true
-        default: diaria
+        default: lo que toque
         type: choice
-        options: [diaria, semanal]
+        options: ['lo que toque', diaria, semanal, equipo]
 
 permissions:
   contents: read
 
-# Nunca dos auditorías a la vez (evita correos duplicados y gasto doble de cuota).
 concurrency:
   group: auditoria-agente
   cancel-in-progress: false
 
 jobs:
   ejecutar:
+    # Sin APP_BASE_URL el despliegue no está configurado (por ejemplo, en una copia del repositorio).
+    if: github.event_name == 'workflow_dispatch' || vars.APP_BASE_URL != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
+      - name: Comprobar que hay base de datos
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Falta el secreto DATABASE_URL. Consulta DEPLOY.md."
+            exit 1
+          fi
       - uses: actions/checkout@v5
-
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-
-      - run: npm ci
-
-      - name: Determinar tarea
-        id: tarea
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "nombre=${{ inputs.tarea }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "0 22 * * 5" ]; then
-            echo "nombre=semanal" >> "$GITHUB_OUTPUT"
-          else
-            echo "nombre=diaria" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Ejecutar ${{ steps.tarea.outputs.nombre }}
-        run: node scripts/tarea-programada.js ${{ steps.tarea.outputs.nombre }}
+      - run: npm ci --omit=dev
+      - name: Ejecutar
+        run: node tareas.js "$TAREA"
         env:
+          TAREA: ${{ inputs.tarea != 'lo que toque' && inputs.tarea || '' }}
           NODE_ENV: production
-          PROJECT_CONFIG_JSON: ${{ secrets.PROJECT_CONFIG_JSON }}
+          TZ: ${{ vars.TZ || 'America/Guayaquil' }}
           APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          DATABASE_CA: ${{ secrets.DATABASE_CA }}
+          # Solo cambia el aviso de los correos: aquí no se aplica ningún cambio.
+          MODO_SIMULACION: ${{ vars.MODO_SIMULACION }}
+          # IA
+          IA_PROVEEDOR: ${{ vars.IA_PROVEEDOR }}
+          IA_RESPALDOS: ${{ vars.IA_RESPALDOS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+          # Aplicaciones
           TRELLO_API_KEY: ${{ secrets.TRELLO_API_KEY }}
           TRELLO_TOKEN: ${{ secrets.TRELLO_TOKEN }}
+          # GitHub no permite secretos que empiecen por GITHUB_.
           GITHUB_TOKEN: ${{ secrets.GH_REPO_TOKEN }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_URL: ${{ vars.GITLAB_URL }}
+          JIRA_URL: ${{ vars.JIRA_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          # Correo
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_SECURE: ${{ secrets.SMTP_SECURE }}

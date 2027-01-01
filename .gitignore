@@ -9,9 +9,6 @@ node_modules/
 # Local project configuration (instance specific)
 project.config.json
 
-# Persisted pending actions (contain approval tokens)
-data/
-
 # Logs
 *.log
 logs/
@@ -28,3 +25,11 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Local database
+data/
+
+# Built web interface
+web/dist/
+
+# Database certificate used to create production users
+ca.crt

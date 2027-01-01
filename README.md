@@ -1,133 +1,333 @@
 # Smart Project Agent
 
-Agente Inteligente de Seguimiento y Auditoría de Proyectos completamente genérico y agnóstico de plataforma.
+Agente que audita proyectos, detecta retrasos y problemas de carga, y propone cambios que una persona aprueba. No depende de una aplicación concreta: cada herramienta de gestión se conecta mediante un **conector**.
 
-## 📌 Arquitectura del Sistema
-
-El sistema está diseñado para auditar cualquier proyecto de software mediante archivos de configuración desacoplados (`project.config.json`), recibiendo eventos en tiempo real mediante webhooks y procesándolos con agentes impulsados por IA (LangChain / Google Gemini) para alertar al Project Manager según métricas, avances o anomalías.
+## Arquitectura
 
 ```
-smart-project-agent/
-├── src/
-│   ├── agents/          # Agentes inteligentes (LangChain / Google Gemini)
-│   ├── config/          # Cargador agnóstico de configuración de proyectos
-│   ├── integrations/    # Integraciones externas (GitHub, Trello, etc.)
-│   ├── notifications/   # Módulos de alerta (Nodemailer, etc.)
-│   │   └── mailer.js
-│   ├── workflows/       # Flujos de auditoría y automatización
-│   └── app.js           # Servidor Express y endpoints de webhook
-├── .env.example         # Plantilla de variables de entorno
-├── project.config.example.json # Plantilla de configuración genérica del proyecto
-├── package.json
-└── README.md
+Conector (Trello, Jira, GitHub o GitLab Issues, demo) -> Modelo común + código -> Ejecutor -> Revisor -> Aprobador -> Validación -> Postgres -> Correo
+                                                                                   |
+Conector <- Relectura del tablero <- Aprobación con sesión iniciada <--------------+
 ```
 
-## ☁️ Producción (gratis)
+- **La IA propone y el código valida.** Una propuesta con tareas, personas, columnas o fechas inválidas se descarta.
+- **Sin tareas abiertas no se consulta a la IA.**
+- **Nada cambia sin aprobación.** Al aprobar, se relee el tablero y se aplica solo ese cambio.
 
-Para que funcione sin tu PC encendida: **Supabase** (datos) + **Render** (botones del correo) + **GitHub Actions** (auditorías programadas). Guía paso a paso en [DEPLOY.md](DEPLOY.md).
+```
+src/
+├── core/           # Modelo común, métricas, acciones, decisiones y proyectos
+├── auth/           # Contraseñas y sesiones
+├── rutas/          # API y archivos de la interfaz
+├── connectors/     # Un archivo por aplicación, más el registro
+├── codigo/         # Actividad del repositorio (commits, ramas y PR)
+├── agents/         # Ejecutor, Revisor y Aprobador (Gemini, Claude u OpenAI) y su versión simulada
+├── workflows/      # Auditoría, informes y tareas programadas
+├── db/             # Postgres: proyectos, auditorías, acciones, usuarios e historial
+├── notifications/  # Correo
+└── app.js          # Servidor
+web/                # Interfaz (React + Vite)
+```
 
-## 🚀 Inicio Rápido
+## Inicio rápido
 
-### 1. Instalación de dependencias
+Solo necesitas [Docker](https://docs.docker.com/get-started/get-docker/).
+
+```bash
+git clone https://github.com/Alan-Cuenca/smart-project-agent.git
+cd smart-project-agent
+docker compose up -d --build
+docker compose exec app node usuario.js tu@correo.com   # Crea tu usuario; pide la contraseña sin mostrarla
+```
+
+Abre <http://localhost:3000>, inicia sesión y elige **Conectar proyecto → Datos de demostración**. No hace falta ninguna credencial: el proyecto y sus agentes son simulados.
+
+El primer usuario es administrador. Para añadir más, repite el último comando con otro correo.
+
+| Para… | Comando |
+|---|---|
+| Aplicar cambios de `.env` | `docker compose up -d` |
+| Actualizar tras un `git pull` | `docker compose up -d --build` |
+| Ver qué ocurre | `docker compose logs -f app` |
+| Detenerlo, conservando los datos | `docker compose down` |
+| Borrar también todos los datos | `docker compose down -v` |
+
+Si el puerto 3000 está ocupado, pon otro en `PORT` dentro de `.env`.
+
+## Configurarlo a tu gusto
+
+Copia `.env.example` a `.env`, completa solo lo que vayas a usar y ejecuta `docker compose up -d`.
+
+**Aplicaciones.** Puedes usar varias a la vez; cada proyecto elige la suya al conectarlo.
+
+| Aplicación | Variables |
+|---|---|
+| Trello | `TRELLO_API_KEY`, `TRELLO_TOKEN` |
+| GitHub Issues | `GITHUB_TOKEN` |
+| GitLab Issues | `GITLAB_TOKEN` y, si es tu propia instalación, `GITLAB_URL` |
+| Jira Cloud | `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` |
+
+**IA de los agentes.** Se usa una para todos los proyectos. Si configuras varias, elige con `IA_PROVEEDOR`.
+
+| `IA_PROVEEDOR` | Variables |
+|---|---|
+| `gemini` | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `claude` | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
+| `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL` y, para servicios compatibles como Ollama, `OPENAI_BASE_URL` |
+
+Si el modelo elegido falla, tarda demasiado o agota su cuota, se prueban los de `IA_RESPALDOS`, en orden: `gemini-flash-latest, claude:claude-haiku-5-5`. Con Gemini ya hay varios por defecto, porque su plan gratuito limita las peticiones de cada modelo. Los datos del proyecto solo se envían a otro proveedor si lo nombras ahí.
+
+Sin IA puedes conectar proyectos y ver su resumen, su código y sus informes, pero no auditarlos ni hacer preguntas.
+
+**Correo.** Opcional: las variables `SMTP_*` permiten avisar al gestor de las propuestas y enviarle el informe semanal. Con Gmail hace falta una [contraseña de aplicación](https://support.google.com/accounts/answer/185833). Define `APP_BASE_URL` con la dirección pública de la aplicación para que los enlaces funcionen desde otros equipos.
+
+**Modo simulación.** Permite probar todo el proceso sin riesgo: al aprobar se lee el tablero y se comprueba el cambio, pero no se envía. Se activa por proyecto en **Ajustes** o, para todo el servidor, con `MODO_SIMULACION=true`. Funciona igual con todas las aplicaciones.
+
+La pantalla **Conectar proyecto** indica qué falta por configurar.
+
+## Publicarlo en internet
+
+[DEPLOY.md](DEPLOY.md) explica cómo hacerlo gratis con Supabase, Render y GitHub Actions, o en tu propio servidor.
+
+## Ejecutarlo con Node
+
+Para desarrollar, o si prefieres no usar Docker para la aplicación. Requiere Node.js 22.13 o superior y una base Postgres.
+
 ```bash
 npm install
-```
+npm run demo                       # Auditoría de ejemplo en la consola: sin base, credenciales ni IA
+npm test                           # Usa una base integrada
 
-### 2. Configuración de variables de entorno
-Copia el archivo `.env.example` a `.env` y completa las credenciales:
-```bash
 cp .env.example .env
+docker compose up -d db            # O indica tu propio Postgres en DATABASE_URL
+npm run usuario -- tu@correo.com
+npm start                          # Compila la interfaz y abre http://localhost:3000
 ```
 
-Variables disponibles:
-- `GEMINI_API_KEY`: API Key para los modelos de Google Gemini (capa gratuita de Google AI Studio).
-- `TRELLO_API_KEY` & `TRELLO_TOKEN`: Credenciales para auditar tableros en Trello.
-- `GITHUB_TOKEN`: Token para consultar repositorios y pull requests.
-- `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`: Configuración de servidor de correo para alertas dinámicas.
+Las tablas se crean y actualizan solas al iniciar. Para repetir las pruebas contra un Postgres real, define `TEST_DATABASE_URL`; cada una usa un esquema propio y lo borra al terminar.
 
-### 3. Configuración del Proyecto Auditado
-Copia `project.config.example.json` a `project.config.json` y personaliza los datos:
-```json
-{
-  "projectName": "Mi Proyecto",
-  "repositoryUrl": "https://github.com/org/repo",
-  "trelloBoardId": "65b1234567890abcdef12345",
-  "projectManagerEmail": "pm@empresa.com"
-}
-```
+Con **Supabase**, copia en `DATABASE_URL` la cadena de conexión *Session pooler* y en `DATABASE_CA` su certificado, que se descarga en los ajustes de la base. Las tablas quedan cerradas a la API pública de Supabase.
 
-### 4. Ejecución del Servidor
-Modo desarrollo (con recarga automática):
-```bash
-npm run dev
-```
+Si la base está vacía, se importa como primer proyecto la configuración de la versión anterior: el archivo `project.config.json` o, también con Docker, la variable `PROJECT_CONFIG_JSON` con su contenido.
 
-Modo producción:
-```bash
-npm start
-```
+## Interfaz
 
-### 5. Prueba Manual del Agente (CLI)
-Para ejecutar la auditoría de forma manual e inmediata desde la consola sin esperar el cronjob:
-```bash
-npm run test:agent
-```
+- **Proyectos:** todos los tableros conectados, con su avance y riesgo.
+- **Planes:** describe un proyecto y el agente propone sus fases, tareas, responsables y fechas. En el cronograma puedes editarlo a mano o pedirle cambios al agente, que te enseña qué modificaría antes de aplicarlo. Al terminar, apruébalo y crea su tablero en Trello: una lista por fase y una tarjeta por tarea, con sus fechas y responsables. Si se corta a medias, continúa sin duplicar nada. El tablero queda conectado como proyecto. Cada persona ve solo sus planes; los administradores, todos.
+- **Conectar proyecto:** elige la aplicación y el tablero, revisa qué significa cada columna y crea el proyecto. Nada se guarda hasta el último paso.
+- **Resumen:** datos actuales del tablero y diagnóstico de la última auditoría.
+- **Código:** actividad de GitHub o GitLab y discrepancias con el tablero.
+- **Informes:** burndown y reporte de cada sprint o del proyecto completo.
+- **Agente:** responde preguntas sobre el proyecto.
+- **Aprobaciones:** valor anterior y propuesto. Puedes aprobar, ajustar o rechazar.
+- **Historial y Ajustes:** quién decidió qué; datos del proyecto y estados de sus columnas.
 
-## 📡 Endpoints Disponibles
+Para desarrollarla, ejecuta `npm run dev` y `npm run dev:web` en dos consolas y abre `http://localhost:5173`.
 
-- `GET /health`: Verificación del estado del servicio y métricas activas.
-- `GET /api/test-agent` *(requiere `x-admin-token` si `ADMIN_TOKEN` está definido)*: Dispara la auditoría manual del flujo multiagente.
-- `GET /api/pending-actions?status=PENDING` *(admin)*: Lista las acciones registradas (sin tokens).
-- `GET /webhook/decision?actionId&token&decision`: Página de confirmación que se abre desde los botones del correo. **No modifica nada.**
-- `POST /webhook/decision`: Registra la decisión del Gestor y, si aprueba, aplica el cambio en Trello.
-- `POST /webhook/repo-update`: Endpoint receptor genérico de eventos de actualización de repositorios (commits, pushes, PRs).
+## Estados de las columnas
 
-## 🧭 Cómo analiza el proyecto
+Cada columna corresponde a `pendiente`, `en_curso`, `en_revision` o `hecho`. El sistema lo sugiere por el nombre y se corrige en **Ajustes**. Si tus columnas son fases ("Fase 1: Diseño"), usa «Depende de cada tarea» (`por_tarea`): sus tareas cuentan como pendientes hasta que se marquen como completadas en el tablero.
 
-1. **Trello:** cada lista del tablero es una **fase** secuencial; una tarea está terminada cuando su fecha está marcada como completada.
-2. **GitHub:** commits de los últimos 14 días (por tipo `feat`/`fix`/`docs`… y por persona) y el resultado del último CI.
-3. **Métricas deterministas** (`src/analysis/metricas.js`, sin IA): avance por fase, días para la entrega, tareas vencidas o que vencen en 48 h, tareas fuera de plazo, tareas sin responsable, revisores con tareas asignadas, CI fallido, funcionalidades nuevas durante fases de pruebas/despliegue, repositorio inactivo y concentración de commits.
-4. **Agentes (Gemini):** Ejecutor → Revisor → Aprobador interpretan esas métricas y proponen acciones: **asignar responsables** (según rol y carga), **reprogramar** (nunca después de la entrega) o **comentar en la tarjeta**.
-5. **Validación en código** y aprobación del Gestor por correo (ver abajo).
+## Plazo, equipo y alertas
 
-### Configuración del equipo (`project.config.json`)
+En **Ajustes**, el gestor puede configurar cada proyecto, sea cual sea su aplicación. Todo es opcional:
 
-| Campo | Uso |
+- **Fecha de entrega:** ninguna propuesta puede fijar una fecha posterior.
+- **Zona horaria:** decide a qué día pertenece cada fecha. Si está vacía, se usa la del servidor.
+- **Equipo:** rol de cada persona, si recibe tareas y con qué usuarios o correos firma sus commits. Nunca se propone asignar una tarea a quien no las recibe. El rol se envía a la IA; esos correos, no.
+
+Las alertas se calculan con reglas fijas, sin IA, y cada una se puede desactivar:
+
+| Severidad | Alerta |
 |---|---|
-| `deadline` | Fecha de entrega final (`YYYY-MM-DD`). Ninguna reprogramación puede superarla. |
-| `timezone` | Zona horaria de las tareas programadas (por defecto `America/Guayaquil`). |
-| `repository` | `{ owner, name, branch }` del repositorio en GitHub. |
-| `team[]` | `name`, `trelloUsername`, `gitEmails`, `role` y `assignable`. Con `assignable: false` (p. ej. un revisor) el agente nunca le asigna tareas. |
+| Crítica | La fecha de entrega pasó y quedan tareas |
+| Alta | Tareas vencidas · tareas que vencen después de la entrega · CI fallido en la rama principal |
+| Media | Tareas que vencen pronto (48 horas) · sin responsable · asignadas a quien no recibe tareas · repositorio sin commits (3 días) · funciones nuevas (`feat:`) durante una fase de pruebas |
+| Información | Personas sin rol · una persona reúne el 70% de los commits |
 
-### Tareas programadas
+La fase de pruebas se reconoce por el nombre de la primera columna de tipo fase con tareas abiertas (pruebas, validación, integración, despliegue, cierre o capacitación). Las alertas del código necesitan un repositorio; la de CI, permiso para leer Actions en GitHub o los *pipelines* en GitLab.
 
-| Tarea | Cuándo | Qué hace |
+## Seguimiento del plan
+
+Los proyectos creados desde un plan tienen la pestaña **Plan**: compara cada tarea con lo aprobado y estima cuándo terminará todo.
+
+- Parte de las fechas del tablero, así que respeta lo que cambies a mano. Del plan toma las dependencias, el calendario y la dedicación de cada persona.
+- El tablero no dice cuánto falta en una tarea atrasada: se supone la mitad de su duración y el gestor puede corregirlo.
+- Propone fechas nuevas solo para lo que no llega; nunca adelanta tareas. El gestor las revisa y, al aplicarlas, se mueven en Trello. Si se corta, al repetir solo se mueve lo que falta.
+- Si no cabe en el plazo, hay que aceptar mover la entrega o reducir el trabajo en el tablero.
+- Las tarjetas añadidas después no están en el plan y no se mueven.
+
+Las fechas las calcula el código, no la IA. El informe semanal y el agente conversacional también cuentan cómo va el plan.
+
+## Tareas programadas
+
+Cada proyecto tiene tres, en su zona horaria. Se cambian o desactivan en **Ajustes**, donde también se ve el resultado de la última vez.
+
+| Tarea | Por defecto | Correo |
 |---|---|---|
-| Auditoría diaria | L-V 08:00 (`CRON_AUDITORIA_DIARIA`) | Ejecuta los agentes. Envía correo solo si hay acciones que aprobar o alertas ALTA/CRÍTICA. |
-| Reporte semanal | Viernes 17:00 (`CRON_REPORTE_SEMANAL`) | Resumen de avance por fase, alertas y equipo. No consume cuota de Gemini. |
+| Auditoría | Lunes a viernes, 08:00 | Al gestor, solo si hay propuestas o alertas altas o críticas |
+| Informe semanal | Viernes, 17:00 | Al gestor: avance, alertas, próximas entregas y equipo. No usa la IA |
+| Pendientes del equipo | Desactivada; lunes, 08:00 | A cada persona, solo sus tareas abiertas. No usa la IA ni se envía en modo simulación |
 
-Usa `off` en la variable para desactivar una tarea.
+- La auditoría usa la IA y sustituye las propuestas sin decidir de la anterior.
+- Si el servidor estaba apagado a esa hora, la tarea se hace al encenderlo ese mismo día.
+- Si falla, se reintenta a los 20 minutos, hasta tres veces en total. Un correo de auditoría que falla no se reintenta.
+- Sin IA no se audita y sin correo no se envían el informe ni los pendientes. Ajustes lo avisa.
 
-## 🔒 Flujo de aprobación (Human-in-the-Loop)
-
-1. Los agentes proponen cambios → **validación en código** contra el snapshot real de Trello (tarjeta, lista y miembros existentes; fecha futura; al menos un cambio real). Lo que no pasa se descarta y se registra en consola.
-2. Cada acción válida se guarda en `data/acciones.json` con un **ID único (UUID) y un token secreto**. Sobrevive a reinicios del servidor.
-3. El correo incluye enlaces con ese token. Abrirlos solo muestra una confirmación (los escáneres de enlaces del correo no pueden aprobar nada).
-4. Al confirmar, el cambio se aplica en Trello. Si Trello falla, la acción queda en `FAILED` y puede reintentarse desde el mismo enlace.
-5. Todo queda en `historial.log`.
-
-> Los botones solo funcionan si el servidor está encendido y `APP_BASE_URL` es una URL accesible desde donde se abre el correo (por ejemplo, un despliegue en Render/Railway o un túnel con ngrok).
-
-Para probar sin modificar Trello: `TRELLO_DRY_RUN=true`.
-
-## 🧪 Tests
+El servidor las ejecuta mientras esté encendido. Si se apaga cuando nadie lo usa, otro programa puede encargarse con la misma base de datos:
 
 ```bash
-npm test               # tests unitarios y del flujo de aprobación (no llaman a Trello ni a Gemini)
-npm run trello:boards  # lista tus tableros para obtener el trelloBoardId
+node tareas.js            # Lo que toque y no se haya hecho hoy; se puede repetir, por ejemplo cada 15 minutos
+node tareas.js diaria     # Audita ahora todos los proyectos que tengan activa la auditoría
+node tareas.js semanal    # Envía ahora el informe
+node tareas.js equipo     # Envía ahora los pendientes a quien no los recibió hoy
 ```
 
-## 👥 Autores
+Con Docker, `docker compose exec app node tareas.js`. La base registra lo hecho cada día, así que la primera forma no repite lo que ya hizo el servidor. Para que el servidor no las ejecute, define `TAREAS_PROGRAMADAS=no`.
+
+## Correos al equipo
+
+En la pestaña **Equipo** de un proyecto, el gestor lee el correo de cada persona, elige a quién escribir y lo envía. Hay dos: todas sus tareas con el detalle, para empezar, o lo que le queda pendiente, por urgencia.
+
+- Cada persona recibe solo sus tareas abiertas. Las respuestas llegan al gestor.
+- Los correos salen del plan o se escriben en **Ajustes**. Solo los ve quien gestiona el proyecto y nunca se envían a la IA.
+- Quien no tiene cuenta en el tablero recibe las tareas que le dio el plan.
+- Si las tareas cambian mientras se revisan, no se envía nada hasta revisarlas otra vez. Repetir un envío que falló a medias solo escribe a quien no lo recibió.
+- El aviso semanal de pendientes se activa en **Ajustes**.
+
+## GitHub
+
+GitHub cumple dos funciones independientes:
+
+**1. Comparar el tablero con el código.** Basta con indicar el repositorio en el proyecto. Se leen los commits de las últimas 4 semanas, las ramas y los PR, y se detectan con reglas fijas:
+
+| Discrepancia | Cuándo aparece |
+|---|---|
+| Hecha sin fusionar | La tarea está hecha y su PR sigue abierto |
+| Fusionada sin cerrar | Su PR se fusionó y la tarea sigue abierta |
+| Pendiente con código | La tarea está pendiente y ya tiene commits o un PR |
+| Sin movimiento | Está en curso o en revisión y nada cambia desde hace 14 días |
+| PR estancado | Un PR lleva 7 días abierto sin cambios |
+| PR sin tarea, Issue sin tarea | No corresponde a ninguna tarea del tablero |
+
+Para relacionar una tarea con su código, incluye el enlace de la tarjeta de Trello en el PR o el commit, adjunta el PR a la tarjeta o, si usas Issues, menciona su número (`#12`) o ponlo en la rama (`feat/12-titulo`). Si un PR no menciona ninguna, se compara su nombre con el de las tareas y la relación se marca como probable.
+
+**2. Usar las Issues como tareas.** Al conectar un proyecto, elige «GitHub Issues» en lugar de Trello. Las etiquetas como `in progress` o `review` hacen de columnas y la fecha límite sale del hito, por lo que no se puede cambiar desde aquí. Las Issues cerradas como «no planificada» o «duplicada» no cuentan.
+
+`GITHUB_TOKEN` es opcional para comparar con repositorios públicos, aunque sin él GitHub solo admite 60 peticiones por hora. Es obligatorio para los privados y para usar Issues; `.env.example` indica los permisos.
+
+## GitLab
+
+Funciona igual que GitHub: compara el código con el tablero y permite usar las Issues como tareas. Diferencias:
+
+- Sus *merge requests* aparecen como MR.
+- Las Issues tienen fecha límite propia, así que se puede cambiar desde aquí.
+- El plan gratuito admite un responsable por Issue. Si se aprueban varios, la propuesta queda como fallida con el motivo.
+- Con una instalación propia, indica su dirección en `GITLAB_URL`. El token solo se envía a esa dirección.
+
+Las Issues necesitan `GITLAB_TOKEN`; para comparar con un proyecto público basta con su enlace.
+
+## Jira
+
+Lee las tareas de un proyecto de Jira Cloud con `JIRA_URL`, `JIRA_EMAIL` y `JIRA_API_TOKEN`. Los cambios quedan a nombre de esa cuenta y con sus permisos.
+
+- Los estados de Jira hacen de columnas y su categoría indica si la tarea está pendiente, en curso o hecha.
+- Las épicas no cuentan, porque agrupan otras tareas. Tampoco lo cerrado sin hacer («Won't do», «Duplicate»).
+- Al mover una tarea se respeta el flujo del proyecto. Si no permite el cambio, la propuesta queda como fallida e indica los estados posibles.
+- Para relacionar el código, incluye la clave (`ABC-12`) en la rama, el commit o el PR.
+
+No es compatible con Jira Server ni Data Center. Los proyectos de más de 2000 tareas no se analizan, tampoco en GitHub o GitLab.
+
+## Informes y sprints
+
+Un sprint tiene un nombre, unas fechas y una forma de elegir sus tareas: las que vencen en esas fechas, las de una columna, las de una etiqueta o todas. Las cifras se calculan con datos actuales y sin IA; el resumen escrito es opcional y lo redacta el agente. «Imprimir o guardar PDF» genera una versión para entregar.
+
+La fecha de cierre de cada tarea sale del historial de Trello o de la propia tarea en Jira, GitHub y GitLab, así que el burndown funciona también con proyectos anteriores. Lo que se cierra después del sprint cuenta como pendiente en él. Si eliges las tareas por fecha y cambias la fecha de una, puede salir del sprint.
+
+## Agente conversacional
+
+Responde con el tablero, la actividad de código, los sprints y la última auditoría. No puede modificar nada. Cada usuario ve solo su conversación y puede hacer 20 consultas cada 10 minutos.
+
+Para responder, se envían a la IA configurada los datos del proyecto: nombres de tareas y personas, descripciones recortadas, discrepancias y decisiones. No se envían los correos de los usuarios de esta aplicación.
+
+## Usuarios y permisos
+
+`npm run usuario -- correo@ejemplo.com [--admin]` crea un usuario o, si ya existe, cambia su contraseña y cierra sus sesiones. El primero es administrador.
+
+| | Ver | Decidir, auditar y configurar columnas | Conectar proyectos y cambiar sus datos |
+|---|---|---|---|
+| Administrador | Sí | Todos los proyectos | Sí |
+| Gestor (`emailGestor` del proyecto) | Sí | Solo los suyos | No |
+| Otros usuarios | Sí | No | No |
+
+Tras 5 intentos fallidos, la cuenta espera 15 minutos. La sesión dura 7 días.
+
+## Aprobaciones
+
+El correo solo enlaza a la propuesta; la decisión se confirma en la página. Una propuesta se puede ajustar antes de aprobarla; si alguien la ajusta mientras otra persona la revisa, la aprobación de la versión anterior no se aplica.
+
+| Estado | Significado |
+|---|---|
+| `PENDIENTE` | Espera una decisión |
+| `EJECUTANDO` | Aprobada; se está aplicando |
+| `APLICADA` | El cambio está en el tablero |
+| `SIMULADA` | Aprobada en modo simulación: el cambio era válido y no se envió. Si aún hace falta, la siguiente auditoría lo propondrá de nuevo |
+| `FALLIDA` | No se pudo aplicar; se puede reintentar o rechazar |
+| `RECHAZADA` | Descartada por el gestor |
+| `OBSOLETA` | La tarea cambió, se completó o hay una auditoría más reciente |
+
+Los comentarios se publican con una firma que indica que vienen del agente y que el gestor los aprobó.
+
+Cada paso queda en el historial con fecha y usuario. La base de datos impide editarlo o borrarlo.
+
+## API
+
+Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
+
+| Ruta | Uso |
+|---|---|
+| `GET /health` | Estado del servicio |
+| `GET`, `POST`, `DELETE /api/sesion` | Consultar, iniciar y cerrar sesión |
+| `GET /api/conectores` | Aplicaciones disponibles |
+| `GET /api/conectores/:tipo/tableros` | Tableros a los que hay acceso |
+| `POST /api/conexiones/probar` | Leer un tablero sin guardar nada |
+| `GET`, `POST /api/proyectos` | Listar y crear proyectos |
+| `GET`, `PUT /api/proyectos/:id` | Detalle; cambiar nombre, gestor o repositorio |
+| `GET /api/proyectos/:id/snapshot` | Tablero, métricas y alertas actuales, sin IA |
+| `GET /api/proyectos/:id/codigo` | Actividad del repositorio y discrepancias, sin IA |
+| `GET /api/proyectos/:id/informe?sprint=:sprintId` | Informe del sprint o, sin él, del proyecto |
+| `POST /api/proyectos/:id/sprints` | Crear un sprint |
+| `PUT`, `DELETE /api/proyectos/:id/sprints/:sprintId` | Editar o borrar un sprint |
+| `POST /api/proyectos/:id/sprints/:sprintId/resumen` | Redactar su resumen con IA |
+| `GET`, `POST`, `DELETE /api/proyectos/:id/conversacion` | Leer, preguntar o borrar la conversación propia |
+| `PUT /api/proyectos/:id/estados` | Estados de las columnas |
+| `PUT /api/proyectos/:id/ajustes` | Reemplazar entrega, zona horaria, equipo, alertas y simulación |
+| `GET /api/planes/opciones` | Plantillas disponibles y estado de la IA |
+| `GET`, `POST /api/planes` | Listar y crear planes; con `"conAgente": true` lo prepara la IA |
+| `GET`, `PUT`, `DELETE /api/planes/:id` | Leer, guardar (`{ "plan": ..., "version": 1 }`) o eliminar un plan |
+| `POST /api/planes/:id/ajustes` | Pedir un cambio a la IA, sin guardarlo |
+| `POST /api/planes/:id/aprobacion` | Aprobar la versión revisada: `{ "version": 1 }` |
+| `GET`, `POST /api/proyectos/:id/seguimiento` | Comparar con el plan; con `{ "dias": { "clave": 3 } }`, según lo que falta en cada tarea |
+| `POST /api/proyectos/:id/seguimiento/aplicacion` | Mover en el tablero las fechas revisadas |
+| `GET`, `POST /api/planes/:id/tablero` | Ver en qué cuenta se crearía; crear el tablero o continuarlo |
+| `GET`, `POST /api/proyectos/:id/auditorias` | Auditorías anteriores y nueva auditoría |
+| `GET /api/proyectos/:id/historial` | Últimos 200 eventos |
+| `GET /api/auditorias/:id` | Resultado completo |
+| `GET /api/acciones` | Propuestas por decidir |
+| `GET`, `PUT /api/acciones/:id` | Propuesta con su historial; ajustar su valor |
+| `POST /api/acciones/:id/decision` | `{ "decision": "aprobar", "cambio": "<el que se revisó>", "simulacion": false }` o `{ "decision": "rechazar", "motivo": "..." }` |
+| `POST /webhook/repo-update` | Recibe eventos de repositorio (solo los registra) |
+
+> Por defecto el servidor solo acepta conexiones de este equipo. Para publicarlo usa HTTPS y define `APP_BASE_URL` con `https://`: así la cookie de sesión viaja cifrada y los enlaces del correo funcionan desde fuera.
+
+## Añadir una aplicación
+
+1. Crea `src/connectors/<app>.js` con `esquemaConfig` y una clase con `tipo`, `capacidades`, `obtenerDatos()` y `aplicarAccion()`.
+2. Regístrala en `src/connectors/index.js` con los `campos` que pedirá el formulario de conexión.
+
+`src/connectors/demo.js` es el ejemplo más corto. Las credenciales van en `.env`, nunca en la base de datos.
+
+## Autores
 
 - **Alan Puruncajas** ([Alan-Cuenca](https://github.com/Alan-Cuenca)): primera versión del proyecto, con el cliente de Trello, los agentes Ejecutor, Revisor y Aprobador, la aprobación por correo y el paso a Gemini.
 - **Jorge Sailema** ([JorgeAlexand1](https://github.com/JorgeAlexand1)): validación de acciones, métricas, integración con GitHub, almacenamiento en Supabase, seguridad, tests y despliegue.
