@@ -1,5 +1,6 @@
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
-import { contextoPara, reglasDelProyecto } from './contexto.js';
+import { enZona } from '../core/fechas.js';
+import { aTexto, contextoPara, reglasDelProyecto } from './contexto.js';
 import { consultar } from './modelo.js';
 
 /**
@@ -12,7 +13,7 @@ import { consultar } from './modelo.js';
 export async function analizarPlanificacion(snapshot, proyecto) {
   const sistema = new SystemMessage(
     `Eres un Agente Ejecutor experto en gestión ágil auditando el proyecto "${proyecto.nombre}". ` +
-    `La fecha actual es ${snapshot.extraidoEn}. ` +
+    `La fecha actual es ${enZona(snapshot.extraidoEn, snapshot.zona)}. ` +
     `Los campos \`estado\`, \`retrasada\` y \`metricas\` ya fueron calculados por el sistema: úsalos tal cual, no los recalcules. ` +
     `Identifica las tareas retrasadas, las próximas a vencer, las que no tienen responsable y los desequilibrios de carga. ` +
     `Solo recibes las tareas abiertas; las terminadas ya están contadas en las métricas. ` +
@@ -26,7 +27,7 @@ export async function analizarPlanificacion(snapshot, proyecto) {
     `Presenta la propuesta de forma clara y estructurada para el Agente Revisor.`
   );
   const usuario = new HumanMessage(
-    `Estado actual del proyecto:\n\n\`\`\`json\n${JSON.stringify(contextoPara(snapshot), null, 2)}\n\`\`\`\n\n` +
+    `Estado actual del proyecto:\n\n\`\`\`json\n${aTexto(contextoPara(snapshot), snapshot.zona, 2)}\n\`\`\`\n\n` +
     `Elabora tu diagnóstico y tu propuesta de acciones correctivas.`
   );
   return consultar('AgenteEjecutor', [sistema, usuario], { temperature: 0.2 });

@@ -4,10 +4,10 @@ import { AjustesSchema } from '../src/core/ajustes.js';
 import { interpretarPropuesta } from '../src/core/acciones.js';
 import { alertasDelCodigo } from '../src/core/alertas.js';
 import { analizarCodigo } from '../src/core/discrepancias.js';
-import { aDia, finDe, instanteEn } from '../src/core/fechas.js';
+import { aDia, enZona, finDe, instanteEn } from '../src/core/fechas.js';
 import { TIPOS_ACCION } from '../src/core/modelo.js';
 import { construirSnapshot } from '../src/core/snapshot.js';
-import { contextoPara, reglasDelProyecto } from '../src/agents/contexto.js';
+import { aTexto, contextoPara, reglasDelProyecto } from '../src/agents/contexto.js';
 import { evaluarAprobacion } from '../src/agents/simulados.js';
 
 const ZONA = 'America/Guayaquil'; // UTC-5, sin horario de verano.
@@ -145,4 +145,12 @@ test('los agentes conocen la entrega y las reglas del equipo', () => {
   assert.match(reglasDelProyecto(crear([{}], { entrega: '2026-06-30' })).join(), /2026-06-30: ninguna fecha/);
   assert.match(reglasDelProyecto(crear([{}], { entrega: '2026-06-01' })).join(), /no propongas cambios de fecha/);
   assert.match(JSON.stringify(contextoPara(crear([{}], { equipo: { p1: { rol: 'Backend' } } }))), /"rol":"Backend"/);
+});
+
+test('los agentes leen las fechas en la hora del proyecto, no en UTC', () => {
+  assert.equal(enZona('2026-12-28T00:00:00.000Z', ZONA), '2026-12-27T19:00:00-05:00');
+  assert.equal(enZona('2026-07-01T00:00:00Z', 'Europe/Madrid'), '2026-07-01T02:00:00+02:00');
+  assert.equal(enZona('2026-07-01T00:00:00Z', 'Asia/Kolkata'), '2026-07-01T05:30:00+05:30');
+  assert.equal(aTexto({ a: '2026-12-28T00:00:00Z', dia: '2026-12-28', n: [null, 'Entrega 2026-12-28T00:00:00Z'] }, ZONA),
+    '{"a":"2026-12-27T19:00:00-05:00","dia":"2026-12-28","n":[null,"Entrega 2026-12-28T00:00:00Z"]}');
 });

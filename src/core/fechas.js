@@ -50,6 +50,15 @@ export function instanteEn(dia, hora, zona) {
   return new Date(comoUtc - desfase(aproximado, zona));
 }
 
+/** La misma fecha escrita con el reloj de la zona: "2026-12-27T19:00:00-05:00". */
+export function enZona(fecha, zona) {
+  const instante = Date.parse(fecha);
+  const minutos = Math.round(desfase(instante, zona) / 60_000);
+  const local = new Date(instante + minutos * 60_000).toISOString().slice(0, 19);
+  const dos = (n) => String(n).padStart(2, '0');
+  return `${local}${minutos < 0 ? '-' : '+'}${dos(Math.floor(Math.abs(minutos) / 60))}:${dos(Math.abs(minutos) % 60)}`;
+}
+
 /** Primer instante del día siguiente. */
 export const finDe = (dia, zona) => instanteEn(sumarDias(dia, 1), '00:00', zona).getTime();
 
