@@ -113,6 +113,7 @@ Si la base está vacía, se importa como primer proyecto la configuración de la
 ## Interfaz
 
 - **Proyectos:** todos los tableros conectados, con su avance y riesgo.
+- **Planes:** describe un proyecto y el agente propone sus fases, tareas, responsables y fechas. En el cronograma puedes editarlo a mano o pedirle cambios al agente, que te enseña qué modificaría antes de aplicarlo. Al terminar, apruébalo y crea su tablero en Trello: una lista por fase y una tarjeta por tarea, con sus fechas y responsables. Si se corta a medias, continúa sin duplicar nada. El tablero queda conectado como proyecto. Cada persona ve solo sus planes; los administradores, todos.
 - **Conectar proyecto:** elige la aplicación y el tablero, revisa qué significa cada columna y crea el proyecto. Nada se guarda hasta el último paso.
 - **Resumen:** datos actuales del tablero y diagnóstico de la última auditoría.
 - **Código:** actividad de GitHub o GitLab y discrepancias con el tablero.
@@ -277,6 +278,12 @@ Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
 | `GET`, `POST`, `DELETE /api/proyectos/:id/conversacion` | Leer, preguntar o borrar la conversación propia |
 | `PUT /api/proyectos/:id/estados` | Estados de las columnas |
 | `PUT /api/proyectos/:id/ajustes` | Reemplazar entrega, zona horaria, equipo, alertas y simulación |
+| `GET /api/planes/opciones` | Plantillas disponibles y estado de la IA |
+| `GET`, `POST /api/planes` | Listar y crear planes; con `"conAgente": true` lo prepara la IA |
+| `GET`, `PUT`, `DELETE /api/planes/:id` | Leer, guardar (`{ "plan": ..., "version": 1 }`) o eliminar un plan |
+| `POST /api/planes/:id/ajustes` | Pedir un cambio a la IA, sin guardarlo |
+| `POST /api/planes/:id/aprobacion` | Aprobar la versión revisada: `{ "version": 1 }` |
+| `GET`, `POST /api/planes/:id/tablero` | Ver en qué cuenta se crearía; crear el tablero o continuarlo |
 | `GET`, `POST /api/proyectos/:id/auditorias` | Auditorías anteriores y nueva auditoría |
 | `GET /api/proyectos/:id/historial` | Últimos 200 eventos |
 | `GET /api/auditorias/:id` | Resultado completo |

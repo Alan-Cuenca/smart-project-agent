@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { AjustesSchema } from '../core/ajustes.js';
+import { PlanSchema } from '../core/plan.js';
 import { conectar } from './conexion.js';
 
 const MARGEN_AUDITORIA_MS = 10 * 60 * 1000;
 /** Aplicar un cambio son pocas peticiones de 10 segundos como máximo; pasado esto, se interrumpió. */
 const MARGEN_EJECUCION_MS = 2 * 60 * 1000;
+/** Entre dos avances al crear un tablero hay como mucho unas esperas por cuota. */
+const MARGEN_CREACION_MS = 3 * 60 * 1000;
 /** Una tarea programada que falla, o que se quedó a medias, se repite pasado este tiempo. */
 const REINTENTO_TAREA_MS = 20 * 60 * 1000;
 const MAX_INTENTOS_TAREA = 3;
@@ -66,6 +69,21 @@ const aSprint = (f) => ({
   alcance: f.alcance, resumen: f.resumen, resumenEn: f.resumen_en,
 });
 
+const aPlan = (f) => ({
+  id: f.id,
+  proyectoId: f.proyecto_id,
+  emailGestor: f.email_gestor,
+  plan: PlanSchema.parse(f.contenido),
+  version: f.version,
+  aprobadoEn: f.aprobado_en,
+  aprobadoPor: f.aprobado_por,
+  creacion: f.creacion,
+  // Si dejó de avanzar, su proceso se detuvo.
+  creacionEstado: f.creacion_estado === 'CREANDO' && f.creacion_en <= haceMs(MARGEN_CREACION_MS) ? 'FALLIDA' : f.creacion_estado,
+  creadoEn: f.creado_en,
+  actualizadoEn: f.actualizado_en,
+});
+
 const SELECT_ACCION =
   'SELECT a.*, p.nombre AS proyecto_nombre, p.email_gestor FROM acciones a JOIN proyectos p ON p.id = a.proyecto_id';
 
@@ -102,10 +120,10 @@ export function crearRepositorios(db) {
   };
 
   const proyectos = {
-    crear: ({ nombre, emailGestor, repositorioUrl = null, fuente, mapaEstados = {}, ajustes = {} }) => uno(aProyecto,
+    crear: ({ nombre, emailGestor, repositorioUrl = null, fuente, mapaEstados = {}, ajustes = {} }, en = db) => uno(aProyecto,
       `INSERT INTO proyectos (id, nombre, email_gestor, repositorio_url, fuente_tipo, fuente_config, mapa_estados, ajustes, creado_en)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [randomUUID(), nombre, emailGestor, repositorioUrl, fuente.tipo, json(fuente.config), json(mapaEstados), json(ajustes), ahora()]),
+      [randomUUID(), nombre, emailGestor, repositorioUrl, fuente.tipo, json(fuente.config), json(mapaEstados), json(ajustes), ahora()], en),
     obtener: (id) => uno(aProyecto, 'SELECT * FROM proyectos WHERE id = $1', [id]),
     listar: () => todos(aProyecto, 'SELECT * FROM proyectos ORDER BY orden'),
     editar: (id, { nombre, emailGestor, repositorioUrl = null }) => uno(aProyecto,
@@ -299,6 +317,60 @@ export function crearRepositorios(db) {
     borrar: (id) => db.consultar('DELETE FROM sprints WHERE id = $1', [id]),
   };
 
+  // Con el tablero empezado, cambiar el plan haría que dejaran de coincidir.
+  const SIN_TABLERO = "creacion->>'tableroId' IS NULL AND (creacion_estado IS DISTINCT FROM 'CREANDO' OR creacion_en <= $5)";
+  const planes = {
+    crear: ({ plan, emailGestor, proyectoId = null }) => uno(aPlan,
+      `INSERT INTO planes (id, proyecto_id, email_gestor, contenido, creado_en, actualizado_en)
+       VALUES ($1, $2, $3, $4, $5, $5) RETURNING *`,
+      [randomUUID(), proyectoId, emailGestor, json(PlanSchema.parse(plan)), ahora()]),
+    obtener: (id) => uno(aPlan, 'SELECT * FROM planes WHERE id = $1', [id]),
+    listar: () => todos(aPlan, 'SELECT * FROM planes ORDER BY orden DESC'),
+    /**
+     * Guarda los cambios hechos sobre una versión concreta y retira la aprobación, que era de la anterior.
+     * @returns {Promise<Object|null>} null si otra persona guardó antes, o si ya se empezó a crear su tablero.
+     */
+    guardar: (id, { plan, version }) => uno(aPlan,
+      `UPDATE planes SET contenido = $1, version = version + 1, actualizado_en = $2, aprobado_en = NULL, aprobado_por = NULL
+       WHERE id = $3 AND version = $4 AND ${SIN_TABLERO} RETURNING *`,
+      [json(PlanSchema.parse(plan)), ahora(), id, version, haceMs(MARGEN_CREACION_MS)]),
+    /** Aprueba la versión que se revisó. @returns {Promise<Object|null>} null si ya no es la actual. */
+    aprobar: (id, { version, usuario }) => uno(aPlan,
+      `UPDATE planes SET aprobado_en = COALESCE(aprobado_en, $1), aprobado_por = COALESCE(aprobado_por, $2)
+       WHERE id = $3 AND version = $4 RETURNING *`, [ahora(), usuario.email, id, version]),
+    /** @returns {Promise<boolean>} false si se está creando su tablero. */
+    borrar: async (id) => (await db.consultar(
+      "DELETE FROM planes WHERE id = $1 AND (creacion_estado IS DISTINCT FROM 'CREANDO' OR creacion_en <= $2)",
+      [id, haceMs(MARGEN_CREACION_MS)])).cambios === 1,
+
+    /**
+     * Reserva la creación del tablero: solo un proceso a la vez, y solo de la versión aprobada.
+     * Conserva lo que ya se creó en un intento anterior, salvo que se pida empezar de cero.
+     */
+    reservarCreacion: (id, { version, turno, opciones, desdeCero }) => uno(aPlan,
+      `UPDATE planes SET creacion_estado = 'CREANDO', creacion_turno = $1, creacion_en = $2,
+         creacion = (CASE WHEN $3 THEN '{}'::jsonb ELSE COALESCE(creacion, '{}'::jsonb) END) || $4::jsonb
+       WHERE id = $5 AND version = $6 AND aprobado_en IS NOT NULL AND proyecto_id IS NULL
+         AND (creacion_estado IS DISTINCT FROM 'CREANDO' OR creacion_en <= $7) RETURNING *`,
+      [turno, ahora(), desdeCero, json({ ...opciones, error: null, sinTablero: false }), id, version, haceMs(MARGEN_CREACION_MS)]),
+    /** @returns {Promise<boolean>} false si otro proceso tomó el relevo. */
+    avanzarCreacion: async (id, { turno, avance }) => (await db.consultar(
+      "UPDATE planes SET creacion = $1, creacion_en = $2 WHERE id = $3 AND creacion_turno = $4 AND creacion_estado = 'CREANDO'",
+      [json(avance), ahora(), id, turno])).cambios === 1,
+    fallarCreacion: (id, { turno, error, sinTablero }) => db.consultar(
+      `UPDATE planes SET creacion_estado = 'FALLIDA', creacion = creacion || $1::jsonb
+       WHERE id = $2 AND creacion_turno = $3 AND creacion_estado = 'CREANDO'`, [json({ error, sinTablero }), id, turno]),
+    /** Crea el proyecto y lo enlaza a la vez. @returns {Promise<Object|null>} El proyecto, o null si perdió el turno. */
+    completarCreacion: (id, { turno, proyecto }) => db.transaccion(async (tx) => {
+      const { filas } = await tx.consultar(
+        "SELECT 1 FROM planes WHERE id = $1 AND creacion_turno = $2 AND creacion_estado = 'CREANDO' FOR UPDATE", [id, turno]);
+      if (filas.length === 0) return null;
+      const creado = await proyectos.crear(proyecto, tx);
+      await tx.consultar("UPDATE planes SET creacion_estado = 'CREADO', proyecto_id = $1, creacion_en = $2 WHERE id = $3", [creado.id, ahora(), id]);
+      return creado;
+    }),
+  };
+
   const COLUMNAS_MENSAJE = 'id, pregunta, respuesta, tareas, creado_en AS fecha';
   /** Conversación de cada usuario con el agente. Es privada: nadie más la ve. */
   const mensajes = {
@@ -315,7 +387,7 @@ export function crearRepositorios(db) {
       [proyectoId, usuarioId]),
   };
 
-  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, cerrar: db.cerrar };
+  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, cerrar: db.cerrar };
 }
 
 /** Repositorios sobre la base configurada en DATABASE_URL. */

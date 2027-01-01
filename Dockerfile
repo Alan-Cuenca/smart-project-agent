@@ -6,6 +6,8 @@ COPY package.json package-lock.json ./
 FROM base AS interfaz
 RUN npm ci --no-audit --no-fund
 COPY web ./web
+# La web usa el mismo cálculo de fechas que el servidor.
+COPY src/core ./src/core
 RUN npm run build
 
 FROM base

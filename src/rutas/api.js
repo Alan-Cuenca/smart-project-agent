@@ -15,6 +15,7 @@ import { loQueFalta, omitirPasadas, tareasEnServidor } from '../workflows/progra
 import { enSimulacion, simulacionGlobal } from '../core/simulacion.js';
 import { conAjustes, construirSnapshot, snapshotDe } from '../core/snapshot.js';
 import { leerTablero, responder, resumirSprint } from '../workflows/informes.js';
+import { crearRutasPlanes } from './planes.js';
 
 const DecisionSchema = z.discriminatedUnion('decision', [
   // `cambio` es el que la persona tenía en pantalla: si otra lo editó mientras tanto, no se aprueba a ciegas.
@@ -72,7 +73,7 @@ class ErrorConexion extends Error {
 const conectando = (promesa) => promesa.catch((error) => { throw new ErrorConexion(error); });
 
 /** API JSON. Salvo la sesión, toda ruta la exige; las que cambian algo, además, permiso sobre el proyecto. */
-export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = aprobarAccion }) {
+export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = aprobarAccion, planificador = {} }) {
   const api = express.Router();
   const conLimiteIA = crearLimiteIA();
   api.use((req, res, next) => {
@@ -144,10 +145,18 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
       repos.auditorias.listar(proyecto.id),
       repos.tareas.ultimas(proyecto.id),
     ]);
+    const gestiona = puedeGestionar(usuario, proyecto.emailGestor);
+    const { ajustes } = proyecto;
     return {
       ...proyecto,
+      // Los correos del equipo solo los ve quien puede escribirles.
+      ajustes: gestiona ? ajustes : {
+        ...ajustes,
+        equipo: Object.fromEntries(Object.entries(ajustes.equipo).map(([clave, p]) => [clave, { ...p, correo: null }])),
+        externos: ajustes.externos.map((p) => ({ ...p, correo: null })),
+      },
       simulacion: { activa: enSimulacion(proyecto), global: simulacionGlobal() },
-      puedeGestionar: puedeGestionar(usuario, proyecto.emailGestor),
+      puedeGestionar: gestiona,
       auditando,
       tareas: { ultimas: tareas, enServidor: tareasEnServidor(), correo: correoConfigurado(), sinAuditoria: loQueFalta('diaria', proyecto) },
       // El último intento puede haber fallado aunque haya un resultado anterior.
@@ -205,7 +214,7 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
   api.put('/proyectos/:proyectoId/ajustes', exigirGestion, async (req, res) => {
     const guardado = await repos.proyectos.guardarAjustes(req.proyecto.id, AjustesSchema.parse({
       // Omitirla no la desactiva: hay que pedirlo.
-      simulacion: req.proyecto.ajustes.simulacion, ...req.body,
+      simulacion: req.proyecto.ajustes.simulacion, externos: req.proyecto.ajustes.externos, ...req.body,
     }));
     const horario = ({ ajustes: { programacion, zona } }) => JSON.stringify([programacion, zona]);
     if (horario(guardado) !== horario(req.proyecto)) await omitirPasadas(repos, guardado);
@@ -259,6 +268,8 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
     await repos.mensajes.borrar(req.proyecto.id, req.usuario.id);
     res.status(204).end();
   });
+
+  api.use('/planes', crearRutasPlanes(repos, { conLimiteIA, exigirAdmin, conectando, ...planificador }));
 
   // --- Auditorías ---
   api.get('/proyectos/:proyectoId/auditorias', async (req, res) => {

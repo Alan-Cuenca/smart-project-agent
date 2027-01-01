@@ -132,4 +132,24 @@ export const MIGRACIONES = [
      PRIMARY KEY (proyecto_id, tarea, dia)
    );
    ALTER TABLE tareas_programadas ENABLE ROW LEVEL SECURITY`,
+  // Un plan existe antes que su proyecto: el tablero se crea al aprobarlo.
+  `CREATE TABLE planes (
+     id TEXT PRIMARY KEY,
+     orden BIGINT GENERATED ALWAYS AS IDENTITY,
+     proyecto_id TEXT UNIQUE REFERENCES proyectos(id),
+     email_gestor TEXT NOT NULL,
+     contenido JSONB NOT NULL,
+     version INTEGER NOT NULL DEFAULT 1,
+     aprobado_en TIMESTAMPTZ,
+     aprobado_por TEXT,
+     creado_en TIMESTAMPTZ NOT NULL,
+     actualizado_en TIMESTAMPTZ NOT NULL
+   );
+   ALTER TABLE planes ENABLE ROW LEVEL SECURITY`,
+  // `creacion` guarda los ID de lo ya creado: permite continuar tras un corte sin duplicar.
+  `ALTER TABLE planes
+     ADD COLUMN creacion JSONB,
+     ADD COLUMN creacion_estado TEXT CHECK (creacion_estado IN ('CREANDO', 'FALLIDA', 'CREADO')),
+     ADD COLUMN creacion_turno TEXT,
+     ADD COLUMN creacion_en TIMESTAMPTZ`,
 ];

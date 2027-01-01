@@ -15,17 +15,17 @@ export const esquemaConfig = z.object({
 export const credencialesConfiguradas = () => Boolean(process.env.TRELLO_API_KEY && process.env.TRELLO_TOKEN);
 
 /** Función que llama a Trello con credenciales y traduce sus errores. */
-function crearPeticion(opciones = {}) {
+export function crearPeticion(opciones = {}) {
   const apiKey = opciones.apiKey ?? process.env.TRELLO_API_KEY;
   const token = opciones.token ?? process.env.TRELLO_TOKEN;
   const cliente = opciones.cliente ?? axios.create({ baseURL: TRELLO_API_BASE_URL, timeout: 10000 });
 
-  return async (method, url, params) => {
+  return async (method, url, params, cuerpo) => {
     if (!apiKey || !token) {
       throw new Error('[Trello] Faltan TRELLO_API_KEY y TRELLO_TOKEN en las variables de entorno.');
     }
     try {
-      const { data } = await cliente.request({ method, url, params: { ...params, key: apiKey, token } });
+      const { data } = await cliente.request({ method, url, params: { ...params, key: apiKey, token }, ...(cuerpo && { data: cuerpo }) });
       return data;
     } catch (error) {
       // No se propaga el error original: su configuración incluye las credenciales.
@@ -35,6 +35,7 @@ function crearPeticion(opciones = {}) {
         (typeof detalle === 'string' ? detalle : JSON.stringify(detalle))
       );
       fallo.status = error.response?.status;
+      fallo.trello = true;
       throw fallo;
     }
   };

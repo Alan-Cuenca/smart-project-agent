@@ -2,6 +2,7 @@ import * as github from './github.js';
 import * as gitlab from './gitlab.js';
 import * as jira from './jira.js';
 import * as trello from './trello.js';
+import * as trelloTablero from './trelloTablero.js';
 import * as demo from './demo.js';
 
 /**
@@ -14,7 +15,8 @@ import * as demo from './demo.js';
  *      Opcional: obtenerCambios(), para los informes, si la fecha de cierre no viene con la tarea:
  *        [{ tareaId, fecha, completada?: boolean, columnaId?: string }]
  *   2. Regístrala aquí. Opcional: `listarTableros()` para elegir de una lista al conectar,
- *      y `disponible()` para avisar de que faltan sus credenciales.
+ *      y `disponible()` para avisar de que faltan sus credenciales. Para crear tableros desde
+ *      un plan, `crearTablero()` y `leerCuenta()` (ver trelloTablero.js).
  * Ni los agentes ni el flujo necesitan cambios.
  */
 const CONECTORES = {
@@ -24,6 +26,8 @@ const CONECTORES = {
     esquemaConfig: trello.esquemaConfig,
     listarTableros: trello.listarTableros,
     disponible: trello.credencialesConfiguradas,
+    crearTablero: trelloTablero.crearTablero,
+    leerCuenta: trelloTablero.leerCuenta,
     // Datos que pide el formulario de conexión.
     campos: [{ nombre: 'tableroId', etiqueta: 'Enlace o ID del tablero', esTablero: true }],
   },
@@ -69,6 +73,12 @@ export const listarConectores = () =>
   }));
 
 export const listarTableros = async (tipo) => (await buscar(tipo).listarTableros?.()) ?? [];
+
+/** Aplicaciones en las que se puede crear el tablero de un plan. */
+export const listarCreadores = () => Object.entries(CONECTORES).filter(([, c]) => c.crearTablero)
+  .map(([tipo, { nombre, disponible }]) => ({ tipo, nombre, disponible: disponible() }));
+export const leerCuenta = (tipo) => buscar(tipo).leerCuenta();
+export const crearTableroEn = (tipo, ...args) => buscar(tipo).crearTablero(...args);
 
 export const esTipoValido = (tipo) => Object.hasOwn(CONECTORES, tipo);
 

@@ -89,7 +89,7 @@ test('importa la configuración anterior una sola vez', async (t) => {
   assert.equal(importado.repositorioUrl, 'https://github.com/a/b');
   assert.deepEqual([importado.ajustes.entrega, importado.ajustes.zona], ['2026-12-31', 'America/Guayaquil']);
   assert.deepEqual(importado.ajustes.equipo, {
-    '@anadev': { rol: 'Backend', asignable: true, git: ['ana@example.com'] }, '@rita': { rol: '', asignable: false, git: [] },
+    '@anadev': { rol: 'Backend', asignable: true, git: ['ana@example.com'], correo: null }, '@rita': { rol: '', asignable: false, git: [], correo: null },
   });
   assert.equal(await importarConfigAnterior(repos, ruta), null);
   assert.equal((await resolverProyecto(repos)).nombre, 'Viejo');

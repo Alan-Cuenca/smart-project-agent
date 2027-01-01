@@ -19,9 +19,10 @@ import { iniciarTareas, omitirPasadas } from './workflows/programadas.js';
  * @param {Object} [opciones] - Sustitutos para las pruebas.
  * @param {Function} [opciones.auditar]
  * @param {Function} [opciones.aprobar]
+ * @param {{generar?: Function, ajustar?: Function, crearTablero?: Function, cuenta?: Function}} [opciones.planificador]
  * @param {string} [opciones.carpetaWeb]
  */
-export function crearApp(repos, { auditar = auditarProyecto, aprobar, carpetaWeb } = {}) {
+export function crearApp(repos, { auditar = auditarProyecto, aprobar, planificador, carpetaWeb } = {}) {
   const app = express();
   app.disable('x-powered-by');
   const autenticacion = crearAutenticacion(repos);
@@ -40,7 +41,8 @@ export function crearApp(repos, { auditar = auditarProyecto, aprobar, carpetaWeb
     next();
   });
   app.use(exigirMismoOrigen);
-  app.use(express.json());
+  // Un plan con muchas tareas supera los 100 kB que se admiten por defecto.
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
 
@@ -56,7 +58,7 @@ export function crearApp(repos, { auditar = auditarProyecto, aprobar, carpetaWeb
     res.json({ status: 'received', details: detalles });
   });
 
-  app.use('/api', autenticacion.identificar, crearApi(repos, { autenticacion, lanzarAuditoria, aprobar }));
+  app.use('/api', autenticacion.identificar, crearApi(repos, { autenticacion, lanzarAuditoria, aprobar, planificador }));
   app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado.' }));
   app.use(crearWeb(carpetaWeb));
 

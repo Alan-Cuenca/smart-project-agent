@@ -8,6 +8,8 @@ import Conectar from './paginas/Conectar.jsx';
 import Agente from './paginas/Agente.jsx';
 import Codigo from './paginas/Codigo.jsx';
 import Informes from './paginas/Informes.jsx';
+import Plan from './paginas/Plan.jsx';
+import Planes, { NuevoPlan } from './paginas/Planes.jsx';
 import Proyecto, { Ajustes, Historial, Resumen } from './paginas/Proyecto.jsx';
 import Proyectos from './paginas/Proyectos.jsx';
 import Propuesta from './paginas/Propuesta.jsx';
@@ -50,6 +52,9 @@ export default function App() {
           <Route path="historial" element={<Historial />} />
           <Route path="ajustes" element={<Ajustes />} />
         </Route>
+        <Route path="planes" element={<Planes />} />
+        <Route path="planes/nuevo" element={<NuevoPlan />} />
+        <Route path="planes/:id" element={<Plan />} />
         <Route path="propuestas" element={<Propuestas />} />
         <Route path="propuestas/:id" element={<Propuesta />} />
         <Route path="*" element={<NoEncontrada />} />
@@ -82,6 +87,7 @@ function Marco({ usuario, alSalir }) {
           <div className="marca"><img src="/icono.svg" alt="" width="24" height="24" />Smart Project Agent</div>
           <nav aria-label="Principal">
             <NavLink to="/" end>Proyectos</NavLink>
+            <NavLink to="/planes">Planes</NavLink>
             <NavLink to="/propuestas">
               Aprobaciones
               {pendientes > 0 && <span className="cuenta" aria-label={`${pendientes} por decidir`}>{pendientes}</span>}

@@ -26,7 +26,16 @@ export const AjustesSchema = z.object({
     asignable: z.boolean().default(true),
     // Usuarios o correos con los que firma sus commits, para atribuírselos.
     git: z.array(z.string().trim().min(1).max(200)).max(10).default([]),
+    /** Para avisarle de sus tareas. Nunca se envía a la IA. */
+    correo: z.email('no es un correo válido').nullable().default(null),
   })).default({}),
+  /** Personas del plan sin cuenta en el tablero: solo se les puede avisar por correo. */
+  externos: z.array(z.object({
+    clave: z.string().min(1).max(40),
+    nombre: z.string().trim().min(1).max(100),
+    rol: z.string().trim().max(60).default(''),
+    correo: z.email('no es un correo válido').nullable().default(null),
+  })).max(50).default([]),
   /** En la zona del proyecto. */
   programacion: z.object({
     diaria: z.object({
