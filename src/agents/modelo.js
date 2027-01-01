@@ -1,6 +1,8 @@
+import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { ChatOpenAI } from '@langchain/openai';
+import { anotarConsulta } from './consumo.js';
 
 const MAX_REINTENTOS = 2;
 /** Cuánto se deja para el final un modelo que agotó su cuota. */
@@ -193,16 +195,24 @@ export async function consultar(agente, mensajes, opciones) {
 
   while (pendientes.length > 0 && Date.now() < fin) {
     const candidato = pendientes.shift();
+    const uso = { entrada: null, salida: null };
+    const inicio = performance.now();
+    const anotar = (ok) => anotarConsulta({
+      agente, proveedor: candidato.proveedor.nombre, modelo: candidato.model, ...uso, ms: Math.round(performance.now() - inicio), ok,
+    });
     try {
       const respuesta = await preguntar(candidato, mensajes, opciones, {
         // Con otro modelo esperando no compensa insistir en este.
         maxRetries: pendientes.length > 0 ? 0 : MAX_REINTENTOS,
         ms: Math.min(porModelo, fin - Date.now()),
+        uso,
       });
+      anotar(true);
       sinCuota.delete(etiqueta(candidato));
       if (fallos.length > 0) console.warn(`[${agente}] Respondió el respaldo ${etiqueta(candidato)}.`);
       return respuesta;
     } catch (error) {
+      anotar(false);
       const { tipo, mensaje } = explicarError(error, candidato.proveedor);
       ultimoError = error;
       fallos.push({ candidato, mensaje });
@@ -218,13 +228,30 @@ export async function consultar(agente, mensajes, opciones) {
   throw new Error(`[${agente}] ${detalle}`, { cause: ultimoError });
 }
 
-async function preguntar({ proveedor, model }, mensajes, { temperature, esquema, nombre }, { maxRetries, ms }) {
+/** Anota en `uso` los tokens de cada respuesta, aunque después no tenga el formato pedido. */
+function contarTokens(uso) {
+  const contador = BaseCallbackHandler.fromMethods({
+    handleLLMEnd({ generations }) {
+      const datos = generations[0]?.[0]?.message?.usage_metadata;
+      if (!datos) return;
+      uso.entrada += datos.input_tokens;
+      // Algunos proveedores solo cuentan en el total lo que el modelo razona, que también se paga.
+      uso.salida += Math.max(datos.output_tokens, datos.total_tokens - datos.input_tokens);
+    },
+  });
+  // Por defecto LangChain no espera a que termine, y la cuenta llegaría tarde.
+  contador.awaitHandlers = true;
+  return contador;
+}
+
+async function preguntar({ proveedor, model }, mensajes, { temperature, esquema, nombre }, { maxRetries, ms, uso }) {
+  const callbacks = [contarTokens(uso)];
   const modelo = proveedor.crear({ model, temperature, maxRetries });
   if (esquema) {
     const conFormato = modelo.withStructuredOutput(esquema, { name: nombre, ...proveedor.estructura });
-    return conLimite((signal) => conFormato.invoke(mensajes, { signal }), ms);
+    return conLimite((signal) => conFormato.invoke(mensajes, { signal, callbacks }), ms);
   }
-  const { text } = await conLimite((signal) => modelo.invoke(mensajes, { signal }), ms);
+  const { text } = await conLimite((signal) => modelo.invoke(mensajes, { signal, callbacks }), ms);
   // Ocurre si el modelo se niega a responder o agota su límite razonando.
   if (!text.trim()) throw new Error('La IA no devolvió ninguna respuesta. Vuelve a intentarlo o prueba otro modelo.');
   return text;

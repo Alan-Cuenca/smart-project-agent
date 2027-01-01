@@ -1,3 +1,4 @@
+import { registrarConsumo } from '../agents/consumo.js';
 import { agentesPara } from '../agents/index.js';
 import { leerActividad } from '../codigo/index.js';
 import { conectorDe } from '../connectors/index.js';
@@ -34,7 +35,9 @@ const resumirSeguimiento = ({ resumen, tareas }) => ({
 export async function resumirSprint(repos, proyecto, sprint, agentes = agentesPara(proyecto)) {
   const { snapshot } = await leerTablero(proyecto);
   const informe = construirInforme(snapshot.tareas, sprint, snapshot.zona);
-  return repos.sprints.guardarResumen(sprint.id, await agentes.redactarResumenSprint({ sprint, informe }, proyecto));
+  const resumen = await registrarConsumo(repos, { operacion: 'resumen', proyectoId: proyecto.id },
+    () => agentes.redactarResumenSprint({ sprint, informe }, proyecto));
+  return repos.sprints.guardarResumen(sprint.id, resumen);
 }
 
 /**
@@ -53,7 +56,7 @@ export async function responder(repos, proyecto, usuario, pregunta, agentes = ag
 
   const registro = await repos.planes.deProyecto(proyecto.id);
   const auditoria = await repos.auditorias.ultimaCompletada(proyecto.id);
-  const { respuesta, tareasCitadas } = await agentes.responderPregunta({
+  const consulta = {
     pregunta,
     previos: (await repos.mensajes.listar(proyecto.id, usuario.id, MENSAJES_PREVIOS))
       .map((m) => ({ pregunta: m.pregunta, respuesta: m.respuesta })),
@@ -72,7 +75,9 @@ export async function responder(repos, proyecto, usuario, pregunta, agentes = ag
     // Sin los correos de quienes decidieron: no hace falta enviarlos a un servicio externo.
     decisiones: (await repos.historial.deProyecto(proyecto.id, 30))
       .map(({ evento, tarea, cambio, detalle, fecha }) => ({ evento, tarea, cambio, detalle, fecha })),
-  }, proyecto);
+  };
+  const { respuesta, tareasCitadas } = await registrarConsumo(repos, { operacion: 'pregunta', proyectoId: proyecto.id },
+    () => agentes.responderPregunta(consulta, proyecto));
 
   // Los enlaces salen de los datos; un ID inventado se descarta.
   const tareas = [...new Set(tareasCitadas)]
