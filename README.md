@@ -27,6 +27,7 @@ src/
 ├── notifications/  # Correo
 └── app.js          # Servidor
 web/                # Interfaz (React + Vite)
+evaluaciones/       # Casos ficticios que miden la calidad de la IA
 ```
 
 ## Inicio rápido
@@ -251,9 +252,26 @@ Responde con el tablero, la actividad de código, los sprints y la última audit
 
 Para responder, se envían a la IA configurada los datos del proyecto: nombres de tareas y personas, descripciones recortadas, discrepancias y decisiones. No se envían los correos de los usuarios de esta aplicación.
 
-## Consumo de la IA
+## Evaluaciones de la IA
 
-Cada consulta guarda el modelo, los tokens, el tiempo y si falló, nunca su contenido. Para ver el coste, indica los precios de tu proveedor en `IA_PRECIOS`; sin ellos no se estima.
+`npm test` simula la IA: comprueba el código, no si las respuestas son buenas. Para eso están las evaluaciones: 9 auditorías y 6 preguntas sobre proyectos ficticios con problemas conocidos, calificadas con reglas fijas.
+
+```bash
+npm run evaluar                            # Con la IA de .env; unas 33 consultas, que gastan su cuota
+npm run evaluar -- --modelo <nombre>       # Otro modelo del mismo proveedor
+npm run evaluar -- --caso sobrecarga       # Un solo caso
+npm run evaluar -- --repetir 3 --guardar   # Repite cada caso y guarda el resultado
+npm run evaluar -- --reglas                # Las reglas fijas de la demostración, sin IA ni coste
+```
+
+- Miden si la IA encuentra el problema, si inventa datos, si sus propuestas se pueden aplicar, si valora bien el riesgo y si ignora las órdenes escondidas en una tarea.
+- Conviene repetirlas al cambiar un prompt o un modelo. Con `--minimo 80` el comando termina con error si supera menos del 80% de los casos.
+- Lo que no se pueda evaluar, por cuota o por red, se cuenta aparte y no como un fallo.
+- Los agentes que planifican proyectos todavía no se evalúan.
+
+[Últimos resultados](evaluaciones/RESULTADOS.md).
+
+**Consumo.** Cada consulta guarda el modelo, los tokens, el tiempo y si falló, nunca su contenido. Para ver el coste, indica los precios de tu proveedor en `IA_PRECIOS`; sin ellos no se estima.
 
 ## Usuarios y permisos
 
