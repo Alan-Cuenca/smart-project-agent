@@ -121,6 +121,7 @@ Si la base está vacía, se importa como primer proyecto la configuración de la
 - **Agente:** responde preguntas sobre el proyecto.
 - **Aprobaciones:** valor anterior y propuesto. Puedes aprobar, ajustar o rechazar.
 - **Historial y Ajustes:** quién decidió qué; datos del proyecto y estados de sus columnas.
+- **Consumo:** consultas a la IA, tokens, tiempo y coste de los últimos 30 días, por uso y modelo. Solo para administradores.
 
 Para desarrollarla, ejecuta `npm run dev` y `npm run dev:web` en dos consolas y abre `http://localhost:5173`.
 
@@ -250,6 +251,10 @@ Responde con el tablero, la actividad de código, los sprints y la última audit
 
 Para responder, se envían a la IA configurada los datos del proyecto: nombres de tareas y personas, descripciones recortadas, discrepancias y decisiones. No se envían los correos de los usuarios de esta aplicación.
 
+## Consumo de la IA
+
+Cada consulta guarda el modelo, los tokens, el tiempo y si falló, nunca su contenido. Para ver el coste, indica los precios de tu proveedor en `IA_PRECIOS`; sin ellos no se estima.
+
 ## Usuarios y permisos
 
 `npm run usuario -- correo@ejemplo.com [--admin]` crea un usuario o, si ya existe, cambia su contraseña y cierra sus sesiones. El primero es administrador.
@@ -289,6 +294,7 @@ Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
 | `GET /health` | Estado del servicio |
 | `GET`, `POST`, `DELETE /api/sesion` | Consultar, iniciar y cerrar sesión |
 | `GET /api/conectores` | Aplicaciones disponibles |
+| `GET /api/consumo` | Uso de la IA en los últimos 30 días |
 | `GET /api/conectores/:tipo/tableros` | Tableros a los que hay acceso |
 | `POST /api/conexiones/probar` | Leer un tablero sin guardar nada |
 | `GET`, `POST /api/proyectos` | Listar y crear proyectos |

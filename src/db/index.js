@@ -428,6 +428,23 @@ export function crearRepositorios(db) {
       'SELECT * FROM replanes WHERE proyecto_id = $1 ORDER BY orden DESC LIMIT $2', [proyectoId, limite]),
   };
 
+  const consumo = {
+    guardar: ({ operacion, proyectoId, consultas }) => db.transaccion(async (tx) => {
+      for (const c of consultas) {
+        await tx.consultar(
+          `INSERT INTO consultas_ia (proyecto_id, operacion, agente, proveedor, modelo, tokens_entrada, tokens_salida, ms, ok, fecha)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [proyectoId, operacion, c.agente, c.proveedor, c.modelo, c.entrada, c.salida, c.ms, c.ok, ahora()]);
+      }
+    }),
+    /** Totales desde una fecha, por operación y modelo. */
+    resumir: async (desde) => (await db.consultar(
+      `SELECT operacion, proveedor, modelo, COUNT(*)::int AS consultas, COUNT(*) FILTER (WHERE NOT ok)::int AS fallidas,
+         COALESCE(SUM(tokens_entrada), 0)::float8 AS entrada, COALESCE(SUM(tokens_salida), 0)::float8 AS salida,
+         AVG(ms) FILTER (WHERE ok)::float8 AS ms
+       FROM consultas_ia WHERE fecha >= $1 GROUP BY operacion, proveedor, modelo ORDER BY operacion, consultas DESC, modelo`, [desde])).filas,
+  };
+
   const COLUMNAS_MENSAJE = 'id, pregunta, respuesta, tareas, creado_en AS fecha';
   /** Conversación de cada usuario con el agente. Es privada: nadie más la ve. */
   const mensajes = {
@@ -444,7 +461,7 @@ export function crearRepositorios(db) {
       [proyectoId, usuarioId]),
   };
 
-  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, correos, replanes, cerrar: db.cerrar };
+  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, correos, replanes, consumo, cerrar: db.cerrar };
 }
 
 /** Repositorios sobre la base configurada en DATABASE_URL. */

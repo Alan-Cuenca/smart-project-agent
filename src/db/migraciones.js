@@ -183,4 +183,20 @@ export const MIGRACIONES = [
    );
    CREATE INDEX replanes_proyecto ON replanes (proyecto_id, orden);
    ALTER TABLE replanes ENABLE ROW LEVEL SECURITY`,
+  // Cuánto gasta la IA. Sin los textos: pueden llevar datos del proyecto.
+  `CREATE TABLE consultas_ia (
+     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     proyecto_id TEXT REFERENCES proyectos(id) ON DELETE SET NULL,
+     operacion TEXT NOT NULL,
+     agente TEXT NOT NULL,
+     proveedor TEXT NOT NULL,
+     modelo TEXT NOT NULL,
+     tokens_entrada INTEGER,
+     tokens_salida INTEGER,
+     ms INTEGER NOT NULL,
+     ok BOOLEAN NOT NULL,
+     fecha TIMESTAMPTZ NOT NULL
+   );
+   CREATE INDEX consultas_ia_fecha ON consultas_ia (fecha);
+   ALTER TABLE consultas_ia ENABLE ROW LEVEL SECURITY`,
 ];

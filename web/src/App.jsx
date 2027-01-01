@@ -10,6 +10,7 @@ import Codigo from './paginas/Codigo.jsx';
 import Informes from './paginas/Informes.jsx';
 import Plan from './paginas/Plan.jsx';
 import Planes, { NuevoPlan } from './paginas/Planes.jsx';
+import Consumo from './paginas/Consumo.jsx';
 import Equipo from './paginas/Equipo.jsx';
 import Seguimiento from './paginas/Seguimiento.jsx';
 import Proyecto, { Ajustes, Historial, Resumen } from './paginas/Proyecto.jsx';
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="planes" element={<Planes />} />
         <Route path="planes/nuevo" element={<NuevoPlan />} />
         <Route path="planes/:id" element={<Plan />} />
+        <Route path="consumo" element={<Consumo />} />
         <Route path="propuestas" element={<Propuestas />} />
         <Route path="propuestas/:id" element={<Propuesta />} />
         <Route path="*" element={<NoEncontrada />} />
@@ -96,6 +98,7 @@ function Marco({ usuario, alSalir }) {
               Aprobaciones
               {pendientes > 0 && <span className="cuenta" aria-label={`${pendientes} por decidir`}>{pendientes}</span>}
             </NavLink>
+            {usuario.esAdmin && <NavLink to="/consumo">Consumo</NavLink>}
           </nav>
           <div className="sesion">
             <span title={usuario.email}>{usuario.email}</span>

@@ -1,5 +1,6 @@
 import express from 'express';
 import { z } from 'zod';
+import { registrarConsumo } from '../agents/consumo.js';
 import { estadoIA } from '../agents/index.js';
 import { calcularCronograma } from '../core/cronograma.js';
 import { esZonaValida } from '../core/fechas.js';
@@ -39,6 +40,7 @@ const TableroSchema = z.object({
  */
 export function crearRutasPlanes(repos, { conLimiteIA, exigirAdmin, conectando, generar, ajustar, crearTablero, cuenta = leerCuenta }) {
   const rutas = express.Router();
+  const conRegistro = (hacer) => registrarConsumo(repos, { operacion: 'plan' }, hacer);
 
   const ver = ({ emailGestor, creadoEn, creacion, creacionEstado, ...registro }) => ({
     ...registro,
@@ -87,7 +89,7 @@ export function crearRutasPlanes(repos, { conLimiteIA, exigirAdmin, conectando, 
     const base = planDesdePlantilla(plantilla, datos);
     if (conAgente && !base.descripcion) return res.status(400).json({ error: 'Describe el proyecto para que el agente pueda planificarlo.' });
     const { plan, comentario = '', avisos = [] } = conAgente
-      ? await conLimiteIA(req.usuario.id, () => proponerPlan({ plantilla, ...datos }, generar))
+      ? await conLimiteIA(req.usuario.id, () => conRegistro(() => proponerPlan({ plantilla, ...datos }, generar)))
       : { plan: base };
     const creado = await repos.planes.crear({ plan, emailGestor: req.usuario.email });
     res.status(201).json({ ...ver(creado), comentario, avisos });
@@ -110,7 +112,7 @@ export function crearRutasPlanes(repos, { conLimiteIA, exigirAdmin, conectando, 
   // Propone sobre el plan que la persona tiene en pantalla, aunque no lo haya guardado. No guarda nada.
   rutas.post('/:planId/ajustes', async (req, res) => {
     const { plan, peticion } = AjusteSchema.parse(req.body);
-    const { cronograma, ...propuesta } = await conLimiteIA(req.usuario.id, () => proponerAjuste(plan, peticion, ajustar));
+    const { cronograma, ...propuesta } = await conLimiteIA(req.usuario.id, () => conRegistro(() => proponerAjuste(plan, peticion, ajustar)));
     res.json(propuesta);
   });
 

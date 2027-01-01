@@ -158,6 +158,10 @@ main > * + *, .pila > * + * { margin-top: 24px; }
   .tabla thead { display: none; }
   .tabla tr { display: grid; padding: 10px 0; border-bottom: 1px solid var(--linea); }
   .tabla td { padding: 2px 0; border: 0; }
+  aside nav { flex-wrap: wrap; }
+  aside nav a { padding-inline: 8px; }
+  .cifras.apilables { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .consumo td[data-titulo]::before { content: attr(data-titulo) ': '; color: var(--tinta-2); }
 }
 
 .tabla td { min-width: 10ch; }

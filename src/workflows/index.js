@@ -1,4 +1,5 @@
 import { leerActividad } from '../codigo/index.js';
+import { registrarConsumo } from '../agents/consumo.js';
 import { agentesPara } from '../agents/index.js';
 import { conectorDe } from '../connectors/index.js';
 import { snapshotDe } from '../core/snapshot.js';
@@ -76,12 +77,14 @@ export async function auditarProyecto(repos, proyecto, opciones = {}) {
       log('No hay tareas abiertas: no se consulta a los agentes.');
       dictamen = dictamenSinTareasAbiertas(snapshot);
     } else {
-      log('Ejecutor analizando...');
-      const propuesta = await agentes.analizarPlanificacion(snapshot, proyecto);
-      log('Revisor contrastando con los datos reales...');
-      revision = await agentes.revisarPropuesta(propuesta, snapshot, proyecto, conector.capacidades);
-      log('Aprobador preparando el dictamen...');
-      dictamen = await agentes.evaluarAprobacion(revision, snapshot, proyecto, conector.capacidades);
+      await registrarConsumo(repos, { operacion: 'auditoria', proyectoId: proyecto.id }, async () => {
+        log('Ejecutor analizando...');
+        const propuesta = await agentes.analizarPlanificacion(snapshot, proyecto);
+        log('Revisor contrastando con los datos reales...');
+        revision = await agentes.revisarPropuesta(propuesta, snapshot, proyecto, conector.capacidades);
+        log('Aprobador preparando el dictamen...');
+        dictamen = await agentes.evaluarAprobacion(revision, snapshot, proyecto, conector.capacidades);
+      });
     }
 
     const { validas, descartadas } = filtrarPropuestas(dictamen, revision, snapshot, conector.capacidades);

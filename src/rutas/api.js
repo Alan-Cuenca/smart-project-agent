@@ -16,6 +16,7 @@ import { enSimulacion, simulacionGlobal } from '../core/simulacion.js';
 import { conAjustes, construirSnapshot, snapshotDe } from '../core/snapshot.js';
 import { enviarCorreos, prepararCorreos, TIPOS_CORREO } from '../workflows/correosEquipo.js';
 import { leerTablero, responder, resumirSprint } from '../workflows/informes.js';
+import { costeDe } from '../agents/consumo.js';
 import { iniciarReplan, prepararSeguimiento } from '../workflows/seguimiento.js';
 import { crearRutasPlanes } from './planes.js';
 
@@ -47,6 +48,7 @@ const ReplanSchema = z.object({
 });
 const AplicarReplanSchema = ReplanSchema.extend({ revision: z.string(), moverEntrega: z.boolean().default(false) });
 
+const DIAS_CONSUMO = 30;
 const PreguntaSchema = z.object({ pregunta: z.string().trim().min(1, 'Escribe una pregunta.').max(1000) });
 
 const VENTANA_PREGUNTAS_MS = 10 * 60 * 1000;
@@ -333,6 +335,12 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
   });
 
   api.use('/planes', crearRutasPlanes(repos, { conLimiteIA, exigirAdmin, conectando, ...planificador }));
+
+  // --- Consumo de IA de los últimos 30 días ---
+  api.get('/consumo', exigirAdmin, async (req, res) => {
+    const filas = await repos.consumo.resumir(new Date(Date.now() - DIAS_CONSUMO * 24 * 60 * 60 * 1000).toISOString());
+    res.json({ dias: DIAS_CONSUMO, filas: filas.map((f) => ({ ...f, coste: costeDe(f) })) });
+  });
 
   // --- Auditorías ---
   api.get('/proyectos/:proyectoId/auditorias', async (req, res) => {

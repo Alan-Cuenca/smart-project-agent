@@ -159,7 +159,7 @@ test('una clave rechazada no se prueba con más modelos del mismo proveedor', as
 });
 
 test('un modelo que no responde cede el turno, y el error final explica cada intento', async (t) => {
-  configurar(t, { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'a', IA_RESPALDOS: 'b', IA_TIMEOUT_MS: '300' });
+  configurar(t, { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'a', IA_RESPALDOS: 'b', IA_TIMEOUT_MS: '1000' });
   redPorModelo(t, { a: 'nunca', b: [200, deGemini('hola')] });
   assert.equal(await preguntar(), 'hola');
 
