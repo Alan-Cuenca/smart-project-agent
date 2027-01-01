@@ -7,6 +7,7 @@ import { ejecutarPendientes, forzarTarea, NOMBRES_TAREAS } from './src/workflows
  *   node tareas.js            Hace lo que toque ahora y no se haya hecho hoy. Se puede repetir sin riesgo.
  *   node tareas.js diaria     Audita ya todos los proyectos que tengan activa la auditoría diaria.
  *   node tareas.js semanal    Envía ya el informe semanal.
+ *   node tareas.js equipo     Envía ya a cada persona sus pendientes, si hoy no los recibió.
  * Termina con error si alguna falla, para que quede a la vista.
  */
 const tarea = process.argv[2];

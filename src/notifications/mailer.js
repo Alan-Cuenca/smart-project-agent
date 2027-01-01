@@ -7,7 +7,8 @@ export const correoConfigurado = () => Boolean(process.env.SMTP_HOST?.trim() || 
 /** Dirección de los enlaces: debe abrirse desde donde el gestor lea el correo. */
 const direccionBase = () => (process.env.APP_BASE_URL?.trim() || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
 
-const crearTransporte = () => nodemailer.createTransport({
+const crearTransporte = (extra) => nodemailer.createTransport({
+  ...extra,
   host: process.env.SMTP_HOST?.trim() || 'smtp.gmail.com',
   port: Number(process.env.SMTP_PORT) || 587,
   secure: process.env.SMTP_SECURE === 'true',
@@ -19,16 +20,25 @@ const crearTransporte = () => nodemailer.createTransport({
   socketTimeout: 60_000,
 });
 
-async function enviar(proyecto, { asunto, html, texto }) {
+/** Abre una conexión para enviar varios correos seguidos. Hay que cerrarla al terminar. */
+export function abrirEnvios() {
   if (!correoConfigurado()) throw new Error('No hay correo configurado: completa las variables SMTP_*.');
-  const transporte = crearTransporte();
-  try {
-    await transporte.sendMail({
+  const transporte = crearTransporte({ pool: true, maxConnections: 1 });
+  return {
+    enviar: ({ para, responderA, asunto, html, texto }) => transporte.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@smart-project-agent.local',
-      to: proyecto.emailGestor, subject: asunto, html, text: texto,
-    });
+      to: para, replyTo: responderA, subject: asunto, html, text: texto,
+    }),
+    cerrar: () => transporte.close(),
+  };
+}
+
+async function enviar(proyecto, { asunto, ...contenido }) {
+  const envios = abrirEnvios();
+  try {
+    await envios.enviar({ para: proyecto.emailGestor, asunto, ...contenido });
   } finally {
-    transporte.close();
+    envios.cerrar();
   }
   console.log(`[Correo] [${proyecto.nombre}] Enviado al gestor: ${asunto}`);
 }

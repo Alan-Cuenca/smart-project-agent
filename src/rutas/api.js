@@ -14,6 +14,7 @@ import { correoConfigurado } from '../notifications/mailer.js';
 import { loQueFalta, omitirPasadas, tareasEnServidor } from '../workflows/programadas.js';
 import { enSimulacion, simulacionGlobal } from '../core/simulacion.js';
 import { conAjustes, construirSnapshot, snapshotDe } from '../core/snapshot.js';
+import { enviarCorreos, prepararCorreos, TIPOS_CORREO } from '../workflows/correosEquipo.js';
 import { leerTablero, responder, resumirSprint } from '../workflows/informes.js';
 import { crearRutasPlanes } from './planes.js';
 
@@ -30,6 +31,14 @@ const EdicionSchema = z.object({
   columnaId: z.string(),
   comentario: z.string().max(5000),
 }).partial();
+
+const CorreosSchema = z.object({
+  tipo: z.enum(TIPOS_CORREO),
+  /** Lo genera la página una vez por revisión: un doble clic no envía dos veces. */
+  envio: z.uuid(),
+  nota: z.string().trim().max(2000).default(''),
+  destinatarios: z.array(z.object({ clave: z.string(), revision: z.string() })).min(1, 'Elige al menos a una persona.').max(200),
+});
 
 const PreguntaSchema = z.object({ pregunta: z.string().trim().min(1, 'Escribe una pregunta.').max(1000) });
 
@@ -219,6 +228,28 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
     const horario = ({ ajustes: { programacion, zona } }) => JSON.stringify([programacion, zona]);
     if (horario(guardado) !== horario(req.proyecto)) await omitirPasadas(repos, guardado);
     res.json(await verProyecto(req.usuario, guardado));
+  });
+
+  // --- Correos al equipo: cada persona recibe solo sus tareas, y nada sale sin que el gestor lo revise ---
+  api.get('/proyectos/:proyectoId/correos', exigirGestion, async (req, res) => {
+    const tipo = z.enum(TIPOS_CORREO).parse(req.query.tipo ?? 'tareas');
+    const [{ destinatarios, sinPersona }, ultimos] = await Promise.all([
+      conectando(prepararCorreos(repos, req.proyecto, tipo)), repos.correos.ultimos(req.proyecto.id),
+    ]);
+    const porPersona = new Map(ultimos.map(({ persona, ...ultimo }) => [persona, ultimo]));
+    res.json({
+      destinatarios: destinatarios.map(({ mensaje, ...d }) => ({ ...d, ultimo: porPersona.get(d.clave) ?? null })),
+      sinPersona, correo: correoConfigurado(), simulacion: enSimulacion(req.proyecto),
+    });
+  });
+  api.post('/proyectos/:proyectoId/correos', exigirGestion, async (req, res) => {
+    const { tipo, envio, nota, destinatarios: elegidos } = CorreosSchema.parse(req.body);
+    if (!correoConfigurado()) return res.status(409).json({ error: 'El servidor no tiene correo configurado.' });
+    if (enSimulacion(req.proyecto)) return res.status(409).json({ error: 'El proyecto está en modo simulación: no se escribe al equipo.' });
+    const { destinatarios } = await conectando(prepararCorreos(repos, req.proyecto, tipo, { nota }));
+    const aEnviar = elegidos.map((e) => destinatarios.find((d) => d.clave === e.clave && d.revision === e.revision && d.correo));
+    if (aEnviar.includes(undefined)) return res.status(409).json({ error: 'Las tareas o los correos cambiaron mientras los revisabas. Compruébalos otra vez antes de enviar.' });
+    res.json(await enviarCorreos(repos, req.proyecto, [...new Set(aEnviar)], { tipo, lote: `envio:${envio}`, usuario: req.usuario }));
   });
 
   api.get('/proyectos/:proyectoId/historial', async (req, res) => {

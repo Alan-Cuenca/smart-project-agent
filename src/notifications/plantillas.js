@@ -154,3 +154,74 @@ export function correoSemanal({ proyecto, semana, baseUrl }) {
     ].join('\n'),
   };
 }
+
+const MAX_DESCRIPCION = 1500;
+const recortar = (texto) => (texto.length > MAX_DESCRIPCION ? `${texto.slice(0, MAX_DESCRIPCION).trimEnd()}…` : texto);
+const conSaltos = (texto) => escapar(texto).replaceAll('\n', '<br>');
+
+/** Cuándo hay que hacer una tarea: "del 4 ene 2027 al 8 ene 2027". */
+const plazoDe = ({ fechaInicio, fechaLimite }, zona) => {
+  const [inicio, fin] = [fechaInicio, fechaLimite].map((f) => f && formatearFecha(f, zona));
+  if (!fin) return inicio ? `desde el ${inicio}` : 'sin fecha límite';
+  return inicio && inicio !== fin ? `del ${inicio} al ${fin}` : `para el ${fin}`;
+};
+
+/** Correo a una persona del equipo. Lleva solo sus tareas y enlaza al tablero, donde las verá y marcará. */
+function correoPersona({ proyecto, persona, zona, entrega, nota, encabezado, intro, secciones }) {
+  const visibles = secciones.filter((s) => s.tareas.length > 0);
+  const plazo = entrega && `El proyecto se entrega el ${formatearDia(entrega.dia)}.`;
+  const nombre = (t) => (t.url ? `<a href="${escapar(t.url)}" style="color:${MARCA};font-weight:600;">${escapar(t.nombre)}</a>` : `<strong>${escapar(t.nombre)}</strong>`);
+  const tarea = (t, detalle) => `<div style="border:1px solid ${LINEA};border-radius:10px;padding:14px 16px;margin:0 0 10px;">
+    <p style="margin:0;">${nombre(t)}</p>
+    <p style="margin:2px 0 0;color:${SUAVE};">${escapar(`${t.columna.nombre}, ${plazoDe(t, zona)}`)}</p>
+    ${detalle && t.descripcion ? `<p style="margin:10px 0 0;">${conSaltos(recortar(t.descripcion))}</p>` : ''}
+  </div>`;
+  return {
+    asunto: `${proyecto.nombre}: ${encabezado.toLowerCase()}`,
+    html: pagina({
+      proyecto, encabezado,
+      cuerpo: `
+      ${parrafo(`Hola, ${persona.nombre}:`)}
+      ${nota ? `<p style="margin:0 0 12px;">${conSaltos(nota)}</p>` : ''}
+      ${parrafo(intro)}
+      ${plazo ? parrafo(plazo) : ''}
+      ${visibles.map((s) => (s.titulo ? titulo(s.titulo) : '') + s.tareas.map((t) => tarea(t, s.detalle)).join('')).join('')}`,
+      motivo: 'Recibes este correo porque participas en el proyecto. Si tienes dudas o no deberías recibirlo, responde a este mensaje.',
+    }),
+    texto: [
+      `Hola, ${persona.nombre}:`, '', ...(nota ? [nota, ''] : []), intro, ...(plazo ? [plazo] : []),
+      ...visibles.flatMap((s) => [
+        ...(s.titulo ? ['', `${s.titulo}:`] : []),
+        ...s.tareas.flatMap((t) => [
+          '', `- ${t.nombre}`, `  ${t.columna.nombre}, ${plazoDe(t, zona)}`,
+          ...(s.detalle && t.descripcion ? recortar(t.descripcion).split('\n').map((l) => `  ${l}`.trimEnd()) : []),
+          ...(t.url ? [`  ${t.url}`] : []),
+        ]),
+      ]),
+      '', 'Si tienes dudas o no deberías recibir este correo, responde a este mensaje.',
+    ].join('\n'),
+  };
+}
+
+/** Todas las tareas de una persona con su detalle, para empezar. */
+export const correoTareas = ({ tareas, ...datos }) => correoPersona({
+  ...datos,
+  encabezado: 'Tus tareas',
+  intro: `Tienes ${cuantas(tareas.length, 'tarea asignada', 'tareas asignadas')}, por orden de entrega.`,
+  secciones: [{ tareas, detalle: true }],
+});
+
+/** Lo que le queda por hacer a una persona, primero lo urgente. */
+export function correoPendientes({ retrasadas, semana, despues, ...datos }) {
+  const total = retrasadas.length + semana.length + despues.length;
+  return correoPersona({
+    ...datos,
+    encabezado: 'Tus tareas pendientes',
+    intro: `Te ${total === 1 ? 'queda' : 'quedan'} ${cuantas(total, 'tarea pendiente', 'tareas pendientes')}. Cuando termines una, márcala como completada en el tablero.`,
+    secciones: [
+      { titulo: 'Retrasadas', tareas: retrasadas, detalle: true },
+      { titulo: 'Para los próximos siete días', tareas: semana, detalle: true },
+      { titulo: 'Más adelante', tareas: despues, detalle: false },
+    ],
+  });
+}

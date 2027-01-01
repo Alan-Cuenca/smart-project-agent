@@ -13,7 +13,7 @@ on:
         required: true
         default: lo que toque
         type: choice
-        options: ['lo que toque', diaria, semanal]
+        options: ['lo que toque', diaria, semanal, equipo]
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
       - name: Ejecutar
         run: node tareas.js "$TAREA"
         env:
-          TAREA: ${{ (inputs.tarea == 'diaria' || inputs.tarea == 'semanal') && inputs.tarea || '' }}
+          TAREA: ${{ inputs.tarea != 'lo que toque' && inputs.tarea || '' }}
           NODE_ENV: production
           TZ: ${{ vars.TZ || 'America/Guayaquil' }}
           APP_BASE_URL: ${{ vars.APP_BASE_URL }}

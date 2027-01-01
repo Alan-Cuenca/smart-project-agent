@@ -48,6 +48,12 @@ export const AjustesSchema = z.object({
       hora: Hora.default('17:00'),
       dia: Dia.default(5),
     }).prefault({}),
+    /** Pendientes a cada persona del equipo. Desactivado: escribe a terceros. */
+    equipo: z.object({
+      activa: z.boolean().default(false),
+      hora: Hora.default('08:00'),
+      dia: Dia.default(1),
+    }).prefault({}),
   }).prefault({}),
   alertas: z.object({
     desactivadas: z.array(z.enum(CODIGOS_ALERTA)).default([]),

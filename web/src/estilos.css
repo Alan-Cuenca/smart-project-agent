@@ -298,3 +298,12 @@ fieldset.formulario { display: grid; gap: 16px; }
 progress { width: 100%; height: 8px; accent-color: var(--serie); }
 .mensaje > .fila { flex: none; }
 .cronograma .celda:disabled { opacity: 1; }
+
+/* Correos al equipo */
+.destinatarios { list-style: none; padding: 0; border-top: 1px solid var(--linea); }
+.destinatarios > li { padding: 14px 0; border-bottom: 1px solid var(--linea); }
+.destinatarios > li > * + * { margin-top: 4px; }
+.destinatarios > li > :not(label) { margin-left: 28px; overflow-wrap: anywhere; }
+.correo { margin: 12px 0 0; padding: 16px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--plano); border-radius: 8px; }
+.equipo td:has([type='email']) { width: 36%; }
+.destinatarios + p { margin-top: 16px; }

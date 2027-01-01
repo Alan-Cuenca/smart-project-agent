@@ -325,6 +325,8 @@ export function crearRepositorios(db) {
        VALUES ($1, $2, $3, $4, $5, $5) RETURNING *`,
       [randomUUID(), proyectoId, emailGestor, json(PlanSchema.parse(plan)), ahora()]),
     obtener: (id) => uno(aPlan, 'SELECT * FROM planes WHERE id = $1', [id]),
+    /** Plan del que nació un proyecto, o null. */
+    deProyecto: (proyectoId) => uno(aPlan, "SELECT * FROM planes WHERE proyecto_id = $1 AND creacion_estado = 'CREADO'", [proyectoId]),
     listar: () => todos(aPlan, 'SELECT * FROM planes ORDER BY orden DESC'),
     /**
      * Guarda los cambios hechos sobre una versión concreta y retira la aprobación, que era de la anterior.
@@ -371,6 +373,26 @@ export function crearRepositorios(db) {
     }),
   };
 
+  const correos = {
+    /**
+     * Reserva un correo. Solo se repite si consta que falló: si el proceso se detuvo a mitad, pudo
+     * haber llegado, y es peor escribir dos veces que avisar de la duda.
+     * @returns {Promise<boolean>} false si ya se envió o se está enviando.
+     */
+    reservar: async ({ proyectoId, lote, persona, nombre, tipo, usuario }) => (await db.consultar(
+      `INSERT INTO correos_equipo AS c (proyecto_id, lote, persona, nombre, tipo, estado, usuario_email, fecha)
+       VALUES ($1, $2, $3, $4, $5, 'ENVIANDO', $6, $7)
+       ON CONFLICT (proyecto_id, lote, persona) DO UPDATE SET estado = 'ENVIANDO', error = NULL, fecha = $7 WHERE c.estado = 'FALLIDO'`,
+      [proyectoId, lote, persona, nombre, tipo, usuario?.email ?? null, ahora()])).cambios === 1,
+    terminar: ({ proyectoId, lote, persona, error }) => db.consultar(
+      'UPDATE correos_equipo SET estado = $1, error = $2, fecha = $3 WHERE proyecto_id = $4 AND lote = $5 AND persona = $6',
+      [error ? 'FALLIDO' : 'ENVIADO', error, ahora(), proyectoId, lote, persona]),
+    /** El último de cada persona. */
+    ultimos: async (proyectoId) => (await db.consultar(
+      `SELECT DISTINCT ON (persona) persona, tipo, estado, error, fecha FROM correos_equipo
+       WHERE proyecto_id = $1 ORDER BY persona, fecha DESC`, [proyectoId])).filas,
+  };
+
   const COLUMNAS_MENSAJE = 'id, pregunta, respuesta, tareas, creado_en AS fecha';
   /** Conversación de cada usuario con el agente. Es privada: nadie más la ve. */
   const mensajes = {
@@ -387,7 +409,7 @@ export function crearRepositorios(db) {
       [proyectoId, usuarioId]),
   };
 
-  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, cerrar: db.cerrar };
+  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, correos, cerrar: db.cerrar };
 }
 
 /** Repositorios sobre la base configurada en DATABASE_URL. */

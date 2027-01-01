@@ -149,17 +149,18 @@ La fase de pruebas se reconoce por el nombre de la primera columna de tipo fase 
 
 ## Tareas programadas
 
-Cada proyecto tiene dos, en su zona horaria. Se cambian o desactivan en **Ajustes**, donde también se ve el resultado de la última vez.
+Cada proyecto tiene tres, en su zona horaria. Se cambian o desactivan en **Ajustes**, donde también se ve el resultado de la última vez.
 
-| Tarea | Por defecto | Correo al gestor |
+| Tarea | Por defecto | Correo |
 |---|---|---|
-| Auditoría | Lunes a viernes, 08:00 | Solo si hay propuestas o alertas altas o críticas |
-| Informe semanal | Viernes, 17:00 | Avance, alertas, próximas entregas y equipo. No usa la IA |
+| Auditoría | Lunes a viernes, 08:00 | Al gestor, solo si hay propuestas o alertas altas o críticas |
+| Informe semanal | Viernes, 17:00 | Al gestor: avance, alertas, próximas entregas y equipo. No usa la IA |
+| Pendientes del equipo | Desactivada; lunes, 08:00 | A cada persona, solo sus tareas abiertas. No usa la IA ni se envía en modo simulación |
 
 - La auditoría usa la IA y sustituye las propuestas sin decidir de la anterior.
 - Si el servidor estaba apagado a esa hora, la tarea se hace al encenderlo ese mismo día.
 - Si falla, se reintenta a los 20 minutos, hasta tres veces en total. Un correo de auditoría que falla no se reintenta.
-- Sin IA no se audita y sin correo no se envía el informe. Ajustes lo avisa.
+- Sin IA no se audita y sin correo no se envían el informe ni los pendientes. Ajustes lo avisa.
 
 El servidor las ejecuta mientras esté encendido. Si se apaga cuando nadie lo usa, otro programa puede encargarse con la misma base de datos:
 
@@ -167,9 +168,20 @@ El servidor las ejecuta mientras esté encendido. Si se apaga cuando nadie lo us
 node tareas.js            # Lo que toque y no se haya hecho hoy; se puede repetir, por ejemplo cada 15 minutos
 node tareas.js diaria     # Audita ahora todos los proyectos que tengan activa la auditoría
 node tareas.js semanal    # Envía ahora el informe
+node tareas.js equipo     # Envía ahora los pendientes a quien no los recibió hoy
 ```
 
 Con Docker, `docker compose exec app node tareas.js`. La base registra lo hecho cada día, así que la primera forma no repite lo que ya hizo el servidor. Para que el servidor no las ejecute, define `TAREAS_PROGRAMADAS=no`.
+
+## Correos al equipo
+
+En la pestaña **Equipo** de un proyecto, el gestor lee el correo de cada persona, elige a quién escribir y lo envía. Hay dos: todas sus tareas con el detalle, para empezar, o lo que le queda pendiente, por urgencia.
+
+- Cada persona recibe solo sus tareas abiertas. Las respuestas llegan al gestor.
+- Los correos salen del plan o se escriben en **Ajustes**. Solo los ve quien gestiona el proyecto y nunca se envían a la IA.
+- Quien no tiene cuenta en el tablero recibe las tareas que le dio el plan.
+- Si las tareas cambian mientras se revisan, no se envía nada hasta revisarlas otra vez. Repetir un envío que falló a medias solo escribe a quien no lo recibió.
+- El aviso semanal de pendientes se activa en **Ajustes**.
 
 ## GitHub
 

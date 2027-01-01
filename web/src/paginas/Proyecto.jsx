@@ -66,6 +66,7 @@ export default function Proyecto() {
             <NavLink to={`/proyectos/${id}/informes`}>Informes</NavLink>
             <NavLink to={`/proyectos/${id}/codigo`}>Código</NavLink>
             <NavLink to={`/proyectos/${id}/agente`}>Agente</NavLink>
+            {p.puedeGestionar && <NavLink to={`/proyectos/${id}/equipo`}>Equipo</NavLink>}
             <NavLink to={`/proyectos/${id}/historial`}>Historial</NavLink>
             <NavLink to={`/proyectos/${id}/ajustes`}>Ajustes</NavLink>
           </nav>

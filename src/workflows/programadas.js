@@ -1,6 +1,8 @@
 import { estadoIA } from '../agents/index.js';
 import { aDia, instanteEn } from '../core/fechas.js';
 import { correoConfigurado, enviarInformeSemanal } from '../notifications/mailer.js';
+import { enSimulacion } from '../core/simulacion.js';
+import { avisarPendientes } from './correosEquipo.js';
 import { auditarProyecto } from './index.js';
 import { prepararSemana } from './semanal.js';
 
@@ -9,6 +11,8 @@ const CADA_MINUTO = 60_000;
 const TAREAS = {
   diaria: { nombre: 'Auditoría diaria', dias: (p) => p.dias, ejecutar: auditoriaDiaria },
   semanal: { nombre: 'Informe semanal', dias: (p) => [p.dia], ejecutar: informeSemanal },
+  // En simulación no se escribe a terceros.
+  equipo: { nombre: 'Pendientes del equipo', dias: (p) => [p.dia], ejecutar: avisarPendientes, aplica: (proyecto) => !enSimulacion(proyecto) },
 };
 export const NOMBRES_TAREAS = Object.keys(TAREAS);
 
@@ -24,11 +28,14 @@ async function informeSemanal(repos, proyecto, opciones) {
   await (opciones.enviarInforme ?? enviarInformeSemanal)(proyecto, await prepararSemana(proyecto));
 }
 
+const estaActiva = (tarea, proyecto) => proyecto.ajustes.programacion[tarea].activa;
+const aplica = (tarea, proyecto) => TAREAS[tarea].aplica?.(proyecto) ?? true;
+
 /** Instante en que toca la tarea hoy, en la zona del proyecto, o null si hoy no toca. */
 function venceHoy(tarea, { ajustes: { programacion, zona } }, ahora) {
   const plan = programacion[tarea];
   const dia = aDia(ahora, zona);
-  if (!plan.activa || !TAREAS[tarea].dias(plan).includes(new Date(dia).getUTCDay())) return null;
+  if (!estaActiva(tarea, { ajustes: { programacion } }) || !TAREAS[tarea].dias(plan).includes(new Date(dia).getUTCDay())) return null;
   return { dia, instante: instanteEn(dia, plan.hora, zona) };
 }
 
@@ -36,6 +43,7 @@ function venceHoy(tarea, { ajustes: { programacion, zona } }, ahora) {
 export function loQueFalta(tarea, proyecto, opciones = {}) {
   // El único resultado del informe es su correo.
   if (tarea === 'semanal') return opciones.enviarInforme || correoConfigurado() ? null : 'No hay correo configurado: completa las variables SMTP_*.';
+  if (tarea === 'equipo') return opciones.abrir || correoConfigurado() ? null : 'No hay correo configurado: completa las variables SMTP_*.';
   if (opciones.auditar || proyecto.fuente.tipo === 'demo') return null;
   return estadoIA().motivo ?? null;
 }
@@ -70,10 +78,10 @@ export async function ejecutarPendientes(repos, { ahora = new Date(), tareas = N
   const cuenta = { hechas: 0, fallidas: 0 };
   // De una en una: varias auditorías a la vez agotarían antes la cuota de la IA.
   for (const proyecto of await repos.proyectos.listar()) {
-    for (const tarea of tareas.filter((t) => exigir || !loQueFalta(t, proyecto, opciones))) {
+    for (const tarea of tareas.filter((t) => aplica(t, proyecto)).filter((t) => exigir || !loQueFalta(t, proyecto, opciones))) {
       const toca = venceHoy(tarea, proyecto, ahora);
       if (!toca || toca.instante > ahora || !await repos.tareas.reservar(proyecto.id, tarea, toca.dia)) continue;
-      cuenta[await ejecutar(repos, proyecto, tarea, toca.dia, opciones) ? 'hechas' : 'fallidas']++;
+      cuenta[await ejecutar(repos, proyecto, tarea, toca.dia, { ahora, ...opciones }) ? 'hechas' : 'fallidas']++;
     }
   }
   return cuenta;
@@ -83,12 +91,12 @@ export async function ejecutarPendientes(repos, { ahora = new Date(), tareas = N
 export async function forzarTarea(repos, tarea, { ahora = new Date(), ...opciones } = {}) {
   const cuenta = { hechas: 0, fallidas: 0 };
   for (const proyecto of await repos.proyectos.listar()) {
-    if (!proyecto.ajustes.programacion[tarea].activa) continue;
+    if (!estaActiva(tarea, proyecto) || !aplica(tarea, proyecto)) continue;
     const falta = loQueFalta(tarea, proyecto, opciones);
     if (falta) throw new Error(falta);
     const dia = aDia(ahora, proyecto.ajustes.zona);
     await repos.tareas.reservar(proyecto.id, tarea, dia, { forzar: true });
-    cuenta[await ejecutar(repos, proyecto, tarea, dia, opciones) ? 'hechas' : 'fallidas']++;
+    cuenta[await ejecutar(repos, proyecto, tarea, dia, { ahora, ...opciones }) ? 'hechas' : 'fallidas']++;
   }
   return cuenta;
 }

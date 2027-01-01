@@ -152,4 +152,18 @@ export const MIGRACIONES = [
      ADD COLUMN creacion_estado TEXT CHECK (creacion_estado IN ('CREANDO', 'FALLIDA', 'CREADO')),
      ADD COLUMN creacion_turno TEXT,
      ADD COLUMN creacion_en TIMESTAMPTZ`,
+  // Una fila por persona y envío: se reserva antes de enviar, para no escribir dos veces a nadie.
+  `CREATE TABLE correos_equipo (
+     proyecto_id TEXT NOT NULL REFERENCES proyectos(id),
+     lote TEXT NOT NULL,
+     persona TEXT NOT NULL,
+     nombre TEXT NOT NULL,
+     tipo TEXT NOT NULL,
+     estado TEXT NOT NULL CHECK (estado IN ('ENVIANDO', 'ENVIADO', 'FALLIDO')),
+     error TEXT,
+     usuario_email TEXT,
+     fecha TIMESTAMPTZ NOT NULL,
+     PRIMARY KEY (proyecto_id, lote, persona)
+   );
+   ALTER TABLE correos_equipo ENABLE ROW LEVEL SECURITY`,
 ];
