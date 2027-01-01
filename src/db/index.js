@@ -84,6 +84,14 @@ const aPlan = (f) => ({
   actualizadoEn: f.actualizado_en,
 });
 
+const aReplan = (f) => {
+  const interrumpido = f.estado === 'APLICANDO' && f.actualizado_en <= haceMs(MARGEN_CREACION_MS);
+  return {
+    id: f.id, estado: interrumpido ? 'INCOMPLETO' : f.estado, error: interrumpido ? 'Se interrumpió antes de terminar.' : f.error,
+    cambios: f.cambios, hechos: f.hechos, entregaAntes: f.entrega_antes, entrega: f.entrega, usuario: f.usuario_email, fecha: f.creado_en,
+  };
+};
+
 const SELECT_ACCION =
   'SELECT a.*, p.nombre AS proyecto_nombre, p.email_gestor FROM acciones a JOIN proyectos p ON p.id = a.proyecto_id';
 
@@ -393,6 +401,33 @@ export function crearRepositorios(db) {
        WHERE proyecto_id = $1 ORDER BY persona, fecha DESC`, [proyectoId])).filas,
   };
 
+  const replanes = {
+    /**
+     * Reserva el cambio de fechas y, si hay que moverla, cambia también la entrega del proyecto.
+     * @returns {Promise<string|null>} null si ya hay otro en marcha.
+     */
+    iniciar: (proyectoId, { cambios, entrega, usuario }) => db.transaccion(async (tx) => {
+      const { filas: [{ ajustes }] } = await tx.consultar('SELECT ajustes FROM proyectos WHERE id = $1 FOR UPDATE', [proyectoId]);
+      const { filas: otros } = await tx.consultar(
+        "SELECT 1 FROM replanes WHERE proyecto_id = $1 AND estado = 'APLICANDO' AND actualizado_en > $2", [proyectoId, haceMs(MARGEN_CREACION_MS)]);
+      if (otros.length > 0) return null;
+      const id = randomUUID();
+      await tx.consultar(
+        `INSERT INTO replanes (id, proyecto_id, estado, cambios, entrega_antes, entrega, usuario_email, creado_en, actualizado_en)
+         VALUES ($1, $2, 'APLICANDO', $3, $4, $5, $6, $7, $7)`,
+        [id, proyectoId, json(cambios), entrega && (ajustes.entrega ?? null), entrega, usuario.email, ahora()]);
+      if (entrega) await tx.consultar('UPDATE proyectos SET ajustes = $1 WHERE id = $2', [json({ ...ajustes, entrega }), proyectoId]);
+      return id;
+    }),
+    avanzar: (id, hechos) => db.consultar('UPDATE replanes SET hechos = $1, actualizado_en = $2 WHERE id = $3', [hechos, ahora(), id]),
+    terminar: (id, { hechos, error }) => db.consultar(
+      'UPDATE replanes SET estado = $1, hechos = $2, error = $3, actualizado_en = $4 WHERE id = $5',
+      [error ? 'INCOMPLETO' : 'COMPLETADO', hechos, error, ahora(), id]),
+    /** Del más reciente al más antiguo. */
+    listar: (proyectoId, limite = 20) => todos(aReplan,
+      'SELECT * FROM replanes WHERE proyecto_id = $1 ORDER BY orden DESC LIMIT $2', [proyectoId, limite]),
+  };
+
   const COLUMNAS_MENSAJE = 'id, pregunta, respuesta, tareas, creado_en AS fecha';
   /** Conversación de cada usuario con el agente. Es privada: nadie más la ve. */
   const mensajes = {
@@ -409,7 +444,7 @@ export function crearRepositorios(db) {
       [proyectoId, usuarioId]),
   };
 
-  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, correos, cerrar: db.cerrar };
+  return { proyectos, auditorias, acciones, historial, tareas, usuarios, sesiones, sprints, mensajes, planes, correos, replanes, cerrar: db.cerrar };
 }
 
 /** Repositorios sobre la base configurada en DATABASE_URL. */

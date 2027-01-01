@@ -133,6 +133,11 @@ export class ConectorTrello {
     }));
   }
 
+  /** Mueve las fechas de una tarjeta. Sin `inicio`, lo deja como está. */
+  reprogramar(tareaId, { inicio, limite }) {
+    return this.#peticion('put', `/cards/${encodeURIComponent(tareaId)}`, { ...(inicio && { start: inicio }), due: limite });
+  }
+
   /** Aplica una acción genérica ya aprobada. Envía solo el campo que cambia. */
   async aplicarAccion(accion) {
     const ruta = `/cards/${encodeURIComponent(accion.tareaId)}`;

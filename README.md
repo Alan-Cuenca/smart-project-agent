@@ -147,6 +147,18 @@ Las alertas se calculan con reglas fijas, sin IA, y cada una se puede desactivar
 
 La fase de pruebas se reconoce por el nombre de la primera columna de tipo fase con tareas abiertas (pruebas, validación, integración, despliegue, cierre o capacitación). Las alertas del código necesitan un repositorio; la de CI, permiso para leer Actions en GitHub o los *pipelines* en GitLab.
 
+## Seguimiento del plan
+
+Los proyectos creados desde un plan tienen la pestaña **Plan**: compara cada tarea con lo aprobado y estima cuándo terminará todo.
+
+- Parte de las fechas del tablero, así que respeta lo que cambies a mano. Del plan toma las dependencias, el calendario y la dedicación de cada persona.
+- El tablero no dice cuánto falta en una tarea atrasada: se supone la mitad de su duración y el gestor puede corregirlo.
+- Propone fechas nuevas solo para lo que no llega; nunca adelanta tareas. El gestor las revisa y, al aplicarlas, se mueven en Trello. Si se corta, al repetir solo se mueve lo que falta.
+- Si no cabe en el plazo, hay que aceptar mover la entrega o reducir el trabajo en el tablero.
+- Las tarjetas añadidas después no están en el plan y no se mueven.
+
+Las fechas las calcula el código, no la IA. El informe semanal y el agente conversacional también cuentan cómo va el plan.
+
 ## Tareas programadas
 
 Cada proyecto tiene tres, en su zona horaria. Se cambian o desactivan en **Ajustes**, donde también se ve el resultado de la última vez.
@@ -295,6 +307,8 @@ Salvo `/health`, el webhook y la propia sesión, todo exige haberla iniciado.
 | `GET`, `PUT`, `DELETE /api/planes/:id` | Leer, guardar (`{ "plan": ..., "version": 1 }`) o eliminar un plan |
 | `POST /api/planes/:id/ajustes` | Pedir un cambio a la IA, sin guardarlo |
 | `POST /api/planes/:id/aprobacion` | Aprobar la versión revisada: `{ "version": 1 }` |
+| `GET`, `POST /api/proyectos/:id/seguimiento` | Comparar con el plan; con `{ "dias": { "clave": 3 } }`, según lo que falta en cada tarea |
+| `POST /api/proyectos/:id/seguimiento/aplicacion` | Mover en el tablero las fechas revisadas |
 | `GET`, `POST /api/planes/:id/tablero` | Ver en qué cuenta se crearía; crear el tablero o continuarlo |
 | `GET`, `POST /api/proyectos/:id/auditorias` | Auditorías anteriores y nueva auditoría |
 | `GET /api/proyectos/:id/historial` | Últimos 200 eventos |

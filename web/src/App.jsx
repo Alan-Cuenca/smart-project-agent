@@ -11,6 +11,7 @@ import Informes from './paginas/Informes.jsx';
 import Plan from './paginas/Plan.jsx';
 import Planes, { NuevoPlan } from './paginas/Planes.jsx';
 import Equipo from './paginas/Equipo.jsx';
+import Seguimiento from './paginas/Seguimiento.jsx';
 import Proyecto, { Ajustes, Historial, Resumen } from './paginas/Proyecto.jsx';
 import Proyectos from './paginas/Proyectos.jsx';
 import Propuesta from './paginas/Propuesta.jsx';
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="proyectos/nuevo" element={<Conectar />} />
         <Route path="proyectos/:id" element={<Proyecto />}>
           <Route index element={<Resumen />} />
+          <Route path="plan" element={<Seguimiento />} />
           <Route path="informes" element={<Informes />} />
           <Route path="agente" element={<Agente />} />
           <Route path="codigo" element={<Codigo />} />

@@ -20,9 +20,10 @@ import { iniciarTareas, omitirPasadas } from './workflows/programadas.js';
  * @param {Function} [opciones.auditar]
  * @param {Function} [opciones.aprobar]
  * @param {{generar?: Function, ajustar?: Function, crearTablero?: Function, cuenta?: Function}} [opciones.planificador]
+ * @param {Function} [opciones.conectorDelPlan] - Conector de un proyecto para seguir su plan.
  * @param {string} [opciones.carpetaWeb]
  */
-export function crearApp(repos, { auditar = auditarProyecto, aprobar, planificador, carpetaWeb } = {}) {
+export function crearApp(repos, { auditar = auditarProyecto, aprobar, planificador, conectorDelPlan, carpetaWeb } = {}) {
   const app = express();
   app.disable('x-powered-by');
   const autenticacion = crearAutenticacion(repos);
@@ -58,7 +59,7 @@ export function crearApp(repos, { auditar = auditarProyecto, aprobar, planificad
     res.json({ status: 'received', details: detalles });
   });
 
-  app.use('/api', autenticacion.identificar, crearApi(repos, { autenticacion, lanzarAuditoria, aprobar, planificador }));
+  app.use('/api', autenticacion.identificar, crearApi(repos, { autenticacion, lanzarAuditoria, aprobar, planificador, conectorDelPlan }));
   app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado.' }));
   app.use(crearWeb(carpetaWeb));
 

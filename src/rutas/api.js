@@ -16,6 +16,7 @@ import { enSimulacion, simulacionGlobal } from '../core/simulacion.js';
 import { conAjustes, construirSnapshot, snapshotDe } from '../core/snapshot.js';
 import { enviarCorreos, prepararCorreos, TIPOS_CORREO } from '../workflows/correosEquipo.js';
 import { leerTablero, responder, resumirSprint } from '../workflows/informes.js';
+import { iniciarReplan, prepararSeguimiento } from '../workflows/seguimiento.js';
 import { crearRutasPlanes } from './planes.js';
 
 const DecisionSchema = z.discriminatedUnion('decision', [
@@ -39,6 +40,12 @@ const CorreosSchema = z.object({
   nota: z.string().trim().max(2000).default(''),
   destinatarios: z.array(z.object({ clave: z.string(), revision: z.string() })).min(1, 'Elige al menos a una persona.').max(200),
 });
+
+const ReplanSchema = z.object({
+  /** Días laborables que faltan en cada tarea en marcha, por su clave en el plan. */
+  dias: z.record(z.string(), z.number().int().min(1, 'Indica al menos un día.').max(200)).default({}),
+});
+const AplicarReplanSchema = ReplanSchema.extend({ revision: z.string(), moverEntrega: z.boolean().default(false) });
 
 const PreguntaSchema = z.object({ pregunta: z.string().trim().min(1, 'Escribe una pregunta.').max(1000) });
 
@@ -82,7 +89,7 @@ class ErrorConexion extends Error {
 const conectando = (promesa) => promesa.catch((error) => { throw new ErrorConexion(error); });
 
 /** API JSON. Salvo la sesión, toda ruta la exige; las que cambian algo, además, permiso sobre el proyecto. */
-export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = aprobarAccion, planificador = {} }) {
+export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = aprobarAccion, planificador = {}, conectorDelPlan = conectorDe }) {
   const api = express.Router();
   const conLimiteIA = crearLimiteIA();
   api.use((req, res, next) => {
@@ -148,11 +155,12 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
 
   // --- Proyectos ---
   const verProyecto = async (usuario, proyecto) => {
-    const [ultima, auditando, intentos, tareas] = await Promise.all([
+    const [ultima, auditando, intentos, tareas, plan] = await Promise.all([
       repos.auditorias.ultimaCompletada(proyecto.id),
       repos.auditorias.enCurso(proyecto.id),
       repos.auditorias.listar(proyecto.id),
       repos.tareas.ultimas(proyecto.id),
+      repos.planes.deProyecto(proyecto.id),
     ]);
     const gestiona = puedeGestionar(usuario, proyecto.emailGestor);
     const { ajustes } = proyecto;
@@ -166,6 +174,7 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
       },
       simulacion: { activa: enSimulacion(proyecto), global: simulacionGlobal() },
       puedeGestionar: gestiona,
+      tienePlan: Boolean(plan),
       auditando,
       tareas: { ultimas: tareas, enServidor: tareasEnServidor(), correo: correoConfigurado(), sinAuditoria: loQueFalta('diaria', proyecto) },
       // El último intento puede haber fallado aunque haya un resultado anterior.
@@ -250,6 +259,29 @@ export function crearApi(repos, { autenticacion, lanzarAuditoria, aprobar = apro
     const aEnviar = elegidos.map((e) => destinatarios.find((d) => d.clave === e.clave && d.revision === e.revision && d.correo));
     if (aEnviar.includes(undefined)) return res.status(409).json({ error: 'Las tareas o los correos cambiaron mientras los revisabas. Compruébalos otra vez antes de enviar.' });
     res.json(await enviarCorreos(repos, req.proyecto, [...new Set(aEnviar)], { tipo, lote: `envio:${envio}`, usuario: req.usuario }));
+  });
+
+  // --- Seguimiento del plan: compara lo previsto con el tablero y propone fechas nuevas ---
+  const verSeguimiento = async (req, res, dias) => {
+    const [seguimiento, replanes] = await Promise.all([
+      conectando(prepararSeguimiento(repos, req.proyecto, { dias, conector: conectorDelPlan(req.proyecto) })), repos.replanes.listar(req.proyecto.id),
+    ]);
+    if (!seguimiento) return res.status(404).json({ error: 'Este proyecto no se creó desde un plan.' });
+    res.json({
+      ...seguimiento, simulacion: enSimulacion(req.proyecto),
+      // Quién movió las fechas, solo para quien gestiona.
+      replanes: replanes.map(({ usuario, ...r }) => ({ ...r, usuario: puedeGestionar(req.usuario, req.proyecto.emailGestor) ? usuario : null })),
+    });
+  };
+  api.get('/proyectos/:proyectoId/seguimiento', (req, res) => verSeguimiento(req, res));
+  // Recalcula con los días que indica el gestor. No guarda nada.
+  api.post('/proyectos/:proyectoId/seguimiento', exigirGestion, (req, res) => verSeguimiento(req, res, ReplanSchema.parse(req.body).dias));
+  api.post('/proyectos/:proyectoId/seguimiento/aplicacion', exigirGestion, async (req, res) => {
+    const datos = AplicarReplanSchema.parse(req.body);
+    if (enSimulacion(req.proyecto)) return res.status(409).json({ error: 'El proyecto está en modo simulación: no se cambia el tablero.' });
+    await iniciarReplan(repos, req.proyecto, { ...datos, usuario: req.usuario, conector: conectorDelPlan(req.proyecto) })
+      .catch((error) => { throw error.estadoHttp ? error : new ErrorConexion(error); });
+    res.status(202).json({ mensaje: 'Moviendo las fechas.' });
   });
 
   api.get('/proyectos/:proyectoId/historial', async (req, res) => {

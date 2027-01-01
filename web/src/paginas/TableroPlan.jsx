@@ -19,7 +19,7 @@ export function EstadoTablero({ registro, esAdmin, alCrear }) {
   if (tablero.estado === 'CREADO') {
     return (
       <Aviso tono="bien" accion={<div className="fila"><a className="boton" href={tablero.url} target="_blank" rel="noreferrer">Abrir en Trello</a><Link className="boton" to={`/proyectos/${proyectoId}/equipo`}>Avisar al equipo</Link><Link className="boton principal" to={`/proyectos/${proyectoId}`}>Ver proyecto</Link></div>}>
-        Tablero creado con {plural(total, 'tarjeta', 'tarjetas')}. Desde ahora, los cambios se hacen en Trello; aquí queda el plan aprobado.
+        Tablero creado con {plural(total, 'tarjeta', 'tarjetas')}. Desde ahora, los cambios se hacen en Trello; aquí queda el plan aprobado. En la pestaña Plan del proyecto verás si se cumple.
       </Aviso>
     );
   }

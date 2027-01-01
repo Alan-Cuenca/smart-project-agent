@@ -32,6 +32,11 @@ function crearCalendario({ inicio, diasLaborables, festivos }) {
   return { dia, desde, hasta };
 }
 
+/** Días laborables del plan entre dos fechas, ambas incluidas. */
+export const contarLaborables = (plan, desde, hasta) => crearCalendario({ ...plan, inicio: desde }).hasta(hasta);
+
+export const primerLaborable = (plan, desde) => crearCalendario({ ...plan, inicio: desde }).dia(0);
+
 /** Orden en que cada tarea va después de todas las que necesita. El plan ya se validó sin ciclos. */
 function ordenar(claves, previas) {
   const orden = new Set();
@@ -59,7 +64,8 @@ function ultimosFines(orden, previas, duracion, final) {
  * Calcula las fechas de un plan. Respeta las dependencias, el calendario y que nadie haga
  * dos tareas a la vez. Si no cabe en el plazo no lo recorta: indica cuánto se pasa.
  *
- * @param {Object} plan - Salida de `PlanSchema`.
+ * @param {Object} plan - Salida de `PlanSchema`. Una tarea puede traer su `duracion` en días laborables,
+ *   ya contada la dedicación; se usa al replanificar.
  */
 export function calcularCronograma(plan) {
   const calendario = crearCalendario(plan);
@@ -71,7 +77,7 @@ export function calcularCronograma(plan) {
   // Con media jornada se tarda el doble. Si son varios, manda quien menos tiempo tiene.
   const duracion = new Map(plan.tareas.map((t) => {
     const dedicacion = Math.min(100, ...t.responsables.map((c) => personas.get(c).dedicacion));
-    return [t.clave, Math.ceil((t.dias * 100) / dedicacion)];
+    return [t.clave, t.duracion ?? Math.ceil((t.dias * 100) / dedicacion)];
   }));
   const minimo = new Map(plan.tareas.map((t) => [t.clave, t.noAntesDe ? calendario.desde(t.noAntesDe) : 0]));
 

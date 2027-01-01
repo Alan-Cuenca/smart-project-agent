@@ -14,6 +14,7 @@ import * as demo from './demo.js';
  *        - aplicarAccion(accion): aplica una acción genérica o lanza un error
  *      Opcional: obtenerCambios(), para los informes, si la fecha de cierre no viene con la tarea:
  *        [{ tareaId, fecha, completada?: boolean, columnaId?: string }]
+ *      Opcional: reprogramar(tareaId, { inicio?, limite }), para replanificar proyectos nacidos de un plan.
  *   2. Regístrala aquí. Opcional: `listarTableros()` para elegir de una lista al conectar,
  *      y `disponible()` para avisar de que faltan sus credenciales. Para crear tableros desde
  *      un plan, `crearTablero()` y `leerCuenta()` (ver trelloTablero.js).

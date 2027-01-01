@@ -307,3 +307,31 @@ progress { width: 100%; height: 8px; accent-color: var(--serie); }
 .correo { margin: 12px 0 0; padding: 16px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--plano); border-radius: 8px; }
 .equipo td:has([type='email']) { width: 36%; }
 .destinatarios + p { margin-top: 16px; }
+
+/* Seguimiento del plan */
+.seguimiento, .seguimiento + .leyenda { --hoy: #b4690e; }
+@media (min-width: 821px) {
+  .cronograma.seguimiento thead th:nth-child(2) { width: 140px; }
+  .cronograma.seguimiento thead th:nth-child(3) { width: 156px; }
+}
+@media (max-width: 820px) {
+  .cronograma.seguimiento thead th:nth-child(2) { width: 112px; }
+  .cronograma.seguimiento thead th:nth-child(3) { width: 112px; }
+}
+@media (max-width: 520px) {
+  .cronograma.seguimiento .insignia { padding-inline: 6px; font-size: 0.75rem; }
+}
+.cronograma.seguimiento tbody td, .cronograma.seguimiento tbody th { height: 44px; }
+.cronograma.seguimiento .fase th { font-weight: 650; }
+.cronograma.seguimiento tr:not(.fase) th { padding-left: 14px; }
+.barra-plan, .barra-real { position: absolute; min-width: 4px; border-radius: 3px; }
+.barra-plan { top: calc(50% - 9px); height: 5px; background: #a9b5c1; }
+.barra-real { top: calc(50% - 1px); height: 11px; background: var(--serie); }
+.barra-real.hecha, .muestra.hecha { background: #1f8a4c; }
+.barra-real.tarde { background: #c62f2f; }
+.muestra.plan { background: #a9b5c1; }
+.muestra.hoy { width: 2px; height: 16px; margin: 0 9px; background: var(--hoy); }
+.faltan { list-style: none; padding: 0; }
+.faltan label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 6px 0; font-weight: 400; }
+.dias-faltan { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.dias-faltan input { width: 84px; margin: 0; }

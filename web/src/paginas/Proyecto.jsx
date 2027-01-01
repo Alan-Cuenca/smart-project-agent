@@ -63,6 +63,7 @@ export default function Proyecto() {
           {!auditando && p.ultimoIntento?.estado === 'FALLIDA' && <Aviso>La última auditoría falló: {p.ultimoIntento.error}</Aviso>}
           <nav className="pestanas" aria-label="Secciones del proyecto">
             <NavLink to={`/proyectos/${id}`} end>Resumen</NavLink>
+            {p.tienePlan && <NavLink to={`/proyectos/${id}/plan`}>Plan</NavLink>}
             <NavLink to={`/proyectos/${id}/informes`}>Informes</NavLink>
             <NavLink to={`/proyectos/${id}/codigo`}>Código</NavLink>
             <NavLink to={`/proyectos/${id}/agente`}>Agente</NavLink>

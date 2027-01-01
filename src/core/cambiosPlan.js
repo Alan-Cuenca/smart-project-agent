@@ -27,7 +27,7 @@ export const conContenido = (plan, { fases, tareas }) =>
   PlanSchema.parse({ ...plan, fases: fases.map(aFase), tareas: tareas.map((t) => aTarea(t)) });
 
 /** Quita elementos y hace que quienes los esperaban pasen a esperar a lo que ellos esperaban. */
-function quitar(lista, eliminadas) {
+export function quitar(lista, eliminadas) {
   const previas = new Map(lista.map((e) => [e.clave, e.dependeDe]));
   const resolver = (claves, vistas = new Set()) => claves.flatMap((c) => {
     if (!eliminadas.has(c)) return [c];

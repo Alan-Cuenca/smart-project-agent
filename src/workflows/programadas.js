@@ -4,6 +4,8 @@ import { correoConfigurado, enviarInformeSemanal } from '../notifications/mailer
 import { enSimulacion } from '../core/simulacion.js';
 import { avisarPendientes } from './correosEquipo.js';
 import { auditarProyecto } from './index.js';
+import { describirSeguimiento } from '../core/seguimiento.js';
+import { prepararSeguimiento } from './seguimiento.js';
 import { prepararSemana } from './semanal.js';
 
 const CADA_MINUTO = 60_000;
@@ -25,7 +27,10 @@ async function auditoriaDiaria(repos, proyecto, opciones) {
 
 /** Resumen de la semana, calculado sin IA. */
 async function informeSemanal(repos, proyecto, opciones) {
-  await (opciones.enviarInforme ?? enviarInformeSemanal)(proyecto, await prepararSemana(proyecto));
+  const [semana, seguimiento] = await Promise.all([prepararSemana(proyecto), prepararSeguimiento(repos, proyecto)]);
+  const frase = seguimiento && describirSeguimiento(seguimiento.resumen);
+  if (frase) semana.avisos.unshift(frase);
+  await (opciones.enviarInforme ?? enviarInformeSemanal)(proyecto, semana);
 }
 
 const estaActiva = (tarea, proyecto) => proyecto.ajustes.programacion[tarea].activa;

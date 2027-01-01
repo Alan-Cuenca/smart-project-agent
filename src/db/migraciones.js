@@ -166,4 +166,21 @@ export const MIGRACIONES = [
      PRIMARY KEY (proyecto_id, lote, persona)
    );
    ALTER TABLE correos_equipo ENABLE ROW LEVEL SECURITY`,
+  // Cada vez que se mueven las fechas de un proyecto para adaptarlas a cómo va.
+  `CREATE TABLE replanes (
+     id TEXT PRIMARY KEY,
+     orden BIGINT GENERATED ALWAYS AS IDENTITY,
+     proyecto_id TEXT NOT NULL REFERENCES proyectos(id),
+     estado TEXT NOT NULL CHECK (estado IN ('APLICANDO', 'COMPLETADO', 'INCOMPLETO')),
+     cambios JSONB NOT NULL,
+     hechos INTEGER NOT NULL DEFAULT 0,
+     entrega_antes TEXT,
+     entrega TEXT,
+     error TEXT,
+     usuario_email TEXT NOT NULL,
+     creado_en TIMESTAMPTZ NOT NULL,
+     actualizado_en TIMESTAMPTZ NOT NULL
+   );
+   CREATE INDEX replanes_proyecto ON replanes (proyecto_id, orden);
+   ALTER TABLE replanes ENABLE ROW LEVEL SECURITY`,
 ];

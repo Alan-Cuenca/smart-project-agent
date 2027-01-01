@@ -3,14 +3,14 @@ import { leerActividad } from '../codigo/index.js';
 import { conectorDe } from '../connectors/index.js';
 import { analizarCodigo, conCodigo } from '../core/discrepancias.js';
 import { construirInforme, fecharCierres } from '../core/informes.js';
+import { calcularSeguimiento } from '../core/seguimiento.js';
 import { snapshotDe } from '../core/snapshot.js';
 
 const MAX_SPRINTS = 6;
 const MENSAJES_PREVIOS = 6;
 
 /** Lee el tablero y cuándo se cerró cada tarea. Sin lo segundo, el informe sigue siendo útil. */
-export async function leerTablero(proyecto) {
-  const conector = conectorDe(proyecto);
+export async function leerTablero(proyecto, conector = conectorDe(proyecto)) {
   const avisos = [];
   const [datos, cambios] = await Promise.all([
     conector.obtenerDatos(),
@@ -23,6 +23,12 @@ export async function leerTablero(proyecto) {
   const snapshot = snapshotDe(proyecto, datos);
   return { snapshot: { ...snapshot, tareas: fecharCierres(snapshot, cambios) }, avisos };
 }
+
+const resumirSeguimiento = ({ resumen, tareas }) => ({
+  ...resumen,
+  tareasDesviadas: tareas.filter((t) => t.desvio > 0)
+    .map((t) => ({ nombre: t.nombre, estado: t.estado, finPrevisto: t.plan.fin, finEstimado: t.fin, diasDeRetraso: t.desvio })),
+});
 
 /** Redacta el resumen de un sprint a partir de su informe y lo guarda. */
 export async function resumirSprint(repos, proyecto, sprint, agentes = agentesPara(proyecto)) {
@@ -45,6 +51,7 @@ export async function responder(repos, proyecto, usuario, pregunta, agentes = ag
   ]);
   const snapshot = actividad ? conCodigo(tablero, analizarCodigo(tablero, actividad, proyecto.ajustes)) : tablero;
 
+  const registro = await repos.planes.deProyecto(proyecto.id);
   const auditoria = await repos.auditorias.ultimaCompletada(proyecto.id);
   const { respuesta, tareasCitadas } = await agentes.responderPregunta({
     pregunta,
@@ -58,6 +65,8 @@ export async function responder(repos, proyecto, usuario, pregunta, agentes = ag
     ultimaAuditoria: auditoria && {
       fecha: auditoria.fin, riesgo: auditoria.dictamen.overallRisk, resumen: auditoria.dictamen.executiveSummary,
     },
+    // Cómo va respecto al plan aprobado, si nació de uno.
+    ...(registro && { seguimientoDelPlan: resumirSeguimiento(calcularSeguimiento({ registro, snapshot })) }),
     propuestasPorDecidir: (await repos.acciones.listarPendientes()).filter((a) => a.proyectoId === proyecto.id)
       .map((a) => ({ tarea: a.tareaNombre, cambio: a.cambio, impacto: a.impacto })),
     // Sin los correos de quienes decidieron: no hace falta enviarlos a un servicio externo.
